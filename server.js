@@ -12,7 +12,7 @@ async function startServer() {
     console.log(
       `[AaharNest] Connected to MongoDB (${config.dbName}, transactions=${dbState.supportsTransactions})`
     );
-    if (config.seedOnStartup) {
+    if (config.seedOnStartup && !config.isProd) {
       const seedRes = await seedDatabase(dbState.db);
       console.log("[AaharNest] Seed check complete:", JSON.stringify(seedRes));
     }
