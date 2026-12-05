@@ -7,6 +7,13 @@ const fs = require("fs");
 const { createApiRouter } = require("./routes");
 const { ROOT_DIR } = require("./config/env");
 
+const STATIC_PREFIXES = ["/images/", "/static/", "/brand/"];
+const STATIC_EXT_RE = /\.(?:avif|webp|png|jpe?g|gif|svg|ico|css|js|map|json|woff2?|ttf|eot|txt|xml)$/i;
+
+function isStaticAssetPath(reqPath) {
+  return STATIC_PREFIXES.some((p) => reqPath.startsWith(p)) || STATIC_EXT_RE.test(reqPath);
+}
+
 function createApp({ config, getDbState, emailTransport = null, smsTransport = null, rateLimiter = null }) {
   const app = express();
   const buildDir = path.join(ROOT_DIR, "frontend", "build");
@@ -56,12 +63,18 @@ function createApp({ config, getDbState, emailTransport = null, smsTransport = n
 
     app.get("/{*path}", (req, res, next) => {
       if (req.path.startsWith("/api/")) return next();
-      res.sendFile(path.join(buildDir, "index.html"));
+      if (isStaticAssetPath(req.path)) {
+        return res.status(404).type("text/plain").send("Asset not found");
+      }
+      return res.sendFile(path.join(buildDir, "index.html"));
     });
   } else {
     app.get("/{*path}", (req, res, next) => {
       if (req.path.startsWith("/api/")) return next();
-      res
+      if (isStaticAssetPath(req.path)) {
+        return res.status(404).type("text/plain").send("Asset not found");
+      }
+      return res
         .status(503)
         .send("Frontend build not found. Run `yarn --cwd frontend build` to build the AaharNest storefront.");
     });

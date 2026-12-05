@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
 import { I18nProvider, LOCALE_CODES } from "@/lib/i18n";
@@ -6,25 +7,51 @@ import { CartProvider } from "@/context/CartContext";
 import { Layout } from "@/components/Layout";
 import { SiteIntegrations } from "@/components/SiteIntegrations";
 import { RequireAuth } from "@/components/RequireAuth";
-import { RequireAdmin } from "@/components/RequireAuth";
+import { PageLoader } from "@/components/common";
 
 import Home from "@/pages/Home";
-import { Shop, Categories, Category } from "@/pages/Shop";
-import { DailyDeals, TopPicks, FreshArrivals, ComboPacks } from "@/pages/Lists";
-import Product from "@/pages/Product";
-import Cart from "@/pages/Cart";
-import Checkout from "@/pages/Checkout";
-import OrderConfirmation from "@/pages/OrderConfirmation";
-import Auth from "@/pages/Auth";
-import { Recipes, RecipeDetail } from "@/pages/Recipes";
-import { Articles, ArticleDetail } from "@/pages/Articles";
-import { Farmers, WhyAaharNest, MadeInIndia, Community, About, Nutrition, Support, Legal, NotFound } from "@/pages/Pages";
-import Heritage from "@/pages/Heritage";
-import ComboBuilder from "@/pages/ComboBuilder";
-import Faq from "@/pages/Faq";
-import Grievance from "@/pages/Grievance";
-import { AccountLayout, AccountProfile, AccountOrders, AccountWishlist, AccountSaved, AccountAddresses, AccountNotifications, AccountSecurity, AccountPrivacy, AccountPayments, AccountCoins } from "@/pages/Account";
-import { StudioRedirect } from "@/studio/redirect";
+
+const Shop = lazy(() => import("@/pages/Shop").then((m) => ({ default: m.Shop })));
+const Categories = lazy(() => import("@/pages/Shop").then((m) => ({ default: m.Categories })));
+const Category = lazy(() => import("@/pages/Shop").then((m) => ({ default: m.Category })));
+const DailyDeals = lazy(() => import("@/pages/Lists").then((m) => ({ default: m.DailyDeals })));
+const TopPicks = lazy(() => import("@/pages/Lists").then((m) => ({ default: m.TopPicks })));
+const FreshArrivals = lazy(() => import("@/pages/Lists").then((m) => ({ default: m.FreshArrivals })));
+const ComboPacks = lazy(() => import("@/pages/Lists").then((m) => ({ default: m.ComboPacks })));
+const Product = lazy(() => import("@/pages/Product"));
+const Cart = lazy(() => import("@/pages/Cart"));
+const Checkout = lazy(() => import("@/pages/Checkout"));
+const OrderConfirmation = lazy(() => import("@/pages/OrderConfirmation"));
+const Auth = lazy(() => import("@/pages/Auth"));
+const Recipes = lazy(() => import("@/pages/Recipes").then((m) => ({ default: m.Recipes })));
+const RecipeDetail = lazy(() => import("@/pages/Recipes").then((m) => ({ default: m.RecipeDetail })));
+const Articles = lazy(() => import("@/pages/Articles").then((m) => ({ default: m.Articles })));
+const ArticleDetail = lazy(() => import("@/pages/Articles").then((m) => ({ default: m.ArticleDetail })));
+const Farmers = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.Farmers })));
+const WhyAaharNest = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.WhyAaharNest })));
+const MadeInIndia = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.MadeInIndia })));
+const Community = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.Community })));
+const About = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.About })));
+const Nutrition = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.Nutrition })));
+const Support = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.Support })));
+const Legal = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.Legal })));
+const NotFound = lazy(() => import("@/pages/Pages").then((m) => ({ default: m.NotFound })));
+const Heritage = lazy(() => import("@/pages/Heritage"));
+const ComboBuilder = lazy(() => import("@/pages/ComboBuilder"));
+const Faq = lazy(() => import("@/pages/Faq"));
+const Grievance = lazy(() => import("@/pages/Grievance"));
+const AccountLayout = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountLayout })));
+const AccountProfile = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountProfile })));
+const AccountOrders = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountOrders })));
+const AccountWishlist = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountWishlist })));
+const AccountSaved = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountSaved })));
+const AccountAddresses = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountAddresses })));
+const AccountNotifications = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountNotifications })));
+const AccountSecurity = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountSecurity })));
+const AccountPrivacy = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountPrivacy })));
+const AccountPayments = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountPayments })));
+const AccountCoins = lazy(() => import("@/pages/Account").then((m) => ({ default: m.AccountCoins })));
+const StudioRedirect = lazy(() => import("@/studio/redirect").then((m) => ({ default: m.StudioRedirect })));
 
 function AppShell() {
   const { lang } = useParams();
@@ -45,7 +72,8 @@ function AppShell() {
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
         <Route path="/" element={<Navigate to="/en" replace />} />
         <Route path="/:lang" element={<AppShell />}>
           <Route index element={<Home />} />
@@ -100,7 +128,8 @@ function App() {
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route path="*" element={<Navigate to="/en" replace />} />
-      </Routes>
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

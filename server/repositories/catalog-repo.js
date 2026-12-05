@@ -448,25 +448,37 @@ function createCatalogRepo({ db, searchService }) {
     };
   }
 
+  function normalizeArticleMedia(article) {
+    if (!article) return article;
+    if (article.image === "/images/hero-idli.webp") {
+      return { ...article, image: "/images/dish-idli.webp" };
+    }
+    return article;
+  }
+
   async function listArticles(category) {
     const q = { status: "PUBLISHED" };
     if (category) q.category = String(category);
-    return db.collection("articles").find(q, { projection: { _id: 0 } }).toArray();
+    const list = await db.collection("articles").find(q, { projection: { _id: 0 } }).toArray();
+    return list.map(normalizeArticleMedia);
   }
 
   async function getArticleDetail(slug) {
-    const article = await db
+    const rawArticle = await db
       .collection("articles")
       .findOne({ slug, status: "PUBLISHED" }, { projection: { _id: 0 } });
-    if (!article) return null;
-    const related = await db
-      .collection("articles")
-      .find(
-        { slug: { $ne: slug }, category: article.category, status: "PUBLISHED" },
-        { projection: { _id: 0, title: 1, slug: 1, image: 1, summary: 1 } }
-      )
-      .limit(3)
-      .toArray();
+    if (!rawArticle) return null;
+    const article = normalizeArticleMedia(rawArticle);
+    const related = (
+      await db
+        .collection("articles")
+        .find(
+          { slug: { $ne: slug }, category: article.category, status: "PUBLISHED" },
+          { projection: { _id: 0, title: 1, slug: 1, image: 1, summary: 1 } }
+        )
+        .limit(3)
+        .toArray()
+    ).map(normalizeArticleMedia);
     const now = new Date();
     let products = [];
     if (Array.isArray(article.linked_products) && article.linked_products.length) {

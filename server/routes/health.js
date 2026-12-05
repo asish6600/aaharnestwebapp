@@ -5,10 +5,11 @@ const { ensureCsrfCookie } = require("../security/csrf");
 const { ROOT_DIR } = require("../config/env");
 
 const MEDIA_DIRS = [
+  path.join(ROOT_DIR, "server", "assets", "media-webp"),
   path.join(ROOT_DIR, "server", "assets", "media"),
   path.join(ROOT_DIR, "backend", "assets", "media"),
 ];
-const MEDIA_NAME_RE = /^[0-9a-f]{64}\.(?:jpe?g|png|webp)$/;
+const MEDIA_NAME_RE = /^[0-9a-f]{64}(?:-(?:400|800))?\.(?:jpe?g|png|webp)$/;
 const MIME_TYPES = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",

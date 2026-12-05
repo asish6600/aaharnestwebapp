@@ -73,7 +73,7 @@ function FiltersPanel({ cats, facets, sp, setParam, toggleList, campaign, onClea
   return (
     <div className="space-y-0" data-testid="shop-filter-panel">
       <div className="flex items-center justify-between pb-2">
-        <h3 className="font-serif text-lg text-forest">{t("shop.filters")}</h3>
+        <h2 className="font-serif text-lg text-forest">{t("shop.filters")}</h2>
         <button onClick={onClearAll} data-testid="filter-clear-all" className="text-xs font-600 text-amber hover:underline">{t("shop.clearAll")}</button>
       </div>
 
@@ -286,9 +286,10 @@ export function Shop() {
         {/* SEARCH */}
         <form onSubmit={submitSearch} className="mb-6 flex gap-2" data-testid="shop-search-form">
           <div className="relative flex-1">
+            <label htmlFor="shop-search-input" className="sr-only">{t("shop.searchPlaceholder")}</label>
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-forest" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} data-testid="shop-search-input"
-              placeholder={t("shop.searchPlaceholder")}
+            <input id="shop-search-input" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="shop-search-input"
+              placeholder={t("shop.searchPlaceholder")} aria-label={t("shop.searchPlaceholder")}
               className="w-full rounded-full border border-sage/40 bg-white/70 py-3 pl-11 pr-4 text-sm outline-none backdrop-blur-md transition-colors focus:border-forest" />
           </div>
           <button type="submit" data-testid="shop-search-submit" className="rounded-full bg-forest px-6 py-3 text-sm font-600 text-cream transition-colors hover:bg-forest/90">Search</button>
@@ -326,7 +327,7 @@ export function Shop() {
                 </button>
               ))}
 
-              <select value={sort} onChange={(e) => setParam("sort", e.target.value === "recommended" ? "" : e.target.value)} data-testid="shop-sort"
+              <select value={sort} onChange={(e) => setParam("sort", e.target.value === "recommended" ? "" : e.target.value)} aria-label="Sort products" data-testid="shop-sort"
                 className="ml-auto rounded-full border border-sage/40 bg-white/80 px-4 py-2 text-sm font-600 text-charcoal outline-none backdrop-blur focus:border-forest">
                 {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
@@ -341,7 +342,7 @@ export function Shop() {
               <>
                 <p className="mb-3 text-xs text-charcoal/55" data-testid="shop-result-count">{products.length} products</p>
                 <div className={PRODUCT_GRID} data-testid="shop-product-grid">
-                  {products.map((p) => <ProductCard key={p.slug} p={p} />)}
+                  {products.map((p) => <ProductCard key={p.slug} p={p} titleAs="h2" />)}
                 </div>
               </>
             )}
@@ -427,7 +428,7 @@ export function Category() {
         {!products ? <GridSkeleton /> : products.length === 0 ? (
           <EmptyState icon={PackageSearch} title="No products in this category yet." />
         ) : (
-          <div className={PRODUCT_GRID} data-testid="category-product-grid">{products.map((p) => <ProductCard key={p.slug} p={p} />)}</div>
+          <div className={PRODUCT_GRID} data-testid="category-product-grid">{products.map((p) => <ProductCard key={p.slug} p={p} titleAs="h2" />)}</div>
         )}
       </Container>
     </Section>

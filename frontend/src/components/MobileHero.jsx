@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Leaf, ShieldCheck, Sprout, Truck, ChevronRight } from "lucide-react";
 import api from "@/lib/api";
+import { MediaImg } from "@/lib/media";
 import { LangLink } from "@/components/LangLink";
 
 /* Mobile-only (< md) home blocks matching the approved mobile reference.
@@ -37,7 +38,7 @@ export function MobileHero({ categories = [] }) {
       <section className="px-4 pt-3" data-testid="mobile-hero">
         <div className="relative h-[210px] overflow-hidden rounded-[20px] bg-[#203B2C]">
           {slides.map((p, k) => (
-            <img key={p.slug} src={p.image} alt={p.name} width="800" height="420" loading={k ? "lazy" : "eager"}
+            <MediaImg key={p.slug} src={p.image} alt={p.name} width="800" height="420" sizes="(max-width: 768px) 100vw, 480px" loading={k ? "lazy" : "eager"} fetchPriority={k === 0 ? "high" : undefined} decoding={k === 0 ? "sync" : "async"}
               className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${k === i ? "opacity-100" : "opacity-0"}`} />
           ))}
           <div className="absolute inset-0 bg-gradient-to-r from-[#174B36]/95 via-[#174B36]/70 to-transparent" />
@@ -50,10 +51,12 @@ export function MobileHero({ categories = [] }) {
             </LangLink>
           </div>
           {slides.length > 1 && (
-            <div className="absolute bottom-2.5 left-1/2 flex -translate-x-1/2 gap-1.5" data-testid="mobile-hero-dots">
+            <div className="absolute bottom-1 left-1/2 flex -translate-x-1/2 gap-0.5" data-testid="mobile-hero-dots">
               {slides.map((p, k) => (
                 <button key={p.slug} aria-label={`Slide ${k + 1}`} onClick={() => setI(k)}
-                  className={`h-2 rounded-full transition-all ${k === i ? "w-2 bg-white" : "w-2 bg-white/50"}`} />
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full">
+                  <span className={`h-2 w-2 rounded-full transition-all ${k === i ? "bg-white" : "bg-white/50"}`} />
+                </button>
               ))}
             </div>
           )}
@@ -75,13 +78,13 @@ export function MobileHero({ categories = [] }) {
         <section className="mt-5 px-4" data-testid="mobile-shop-by-category">
           <div className="flex items-center justify-between">
             <h2 className="font-sans text-[18px] font-800 text-[#203B2C]">Shop by Category</h2>
-            <LangLink to="/categories" className="flex items-center gap-1 text-[13px] font-600 text-[#174B36]" data-testid="mobile-category-view-all">View All <ArrowRight className="h-3.5 w-3.5" /></LangLink>
+            <LangLink to="/categories" className="inline-flex min-h-[40px] items-center gap-1 text-[13px] font-600 text-[#174B36]" data-testid="mobile-category-view-all">View All <ArrowRight className="h-3.5 w-3.5" /></LangLink>
           </div>
           <div className="mt-3 grid grid-cols-4 gap-2.5">
             {cats.map((c) => (
               <LangLink key={c.slug} to={`/categories/${c.slug}`} className="text-center" data-testid={`mobile-category-${c.slug}`}>
                 <span className="block aspect-square overflow-hidden rounded-2xl bg-[#E9EDE4]">
-                  {c.image && <img src={c.image} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                  {c.image && <MediaImg src={c.image} alt="" loading="lazy" width="160" height="160" sizes="88px" className="h-full w-full object-cover" />}
                 </span>
                 <span className="mt-1.5 block truncate text-[12.5px] font-600 text-[#203B2C]">{short(c.name)}</span>
               </LangLink>

@@ -24,7 +24,7 @@ function SectionHead({ title, to, link = "View all", testid }) {
   return (
     <div className="mb-3 flex items-end justify-between px-4">
       <h2 className="font-serif text-[22px] leading-tight text-[#203B2C]">{title}</h2>
-      {to && <LangLink to={to} data-testid={testid} className="inline-flex items-center gap-0.5 text-[13px] font-700 text-[#174B36]">{link}<ArrowRight className="h-3.5 w-3.5" /></LangLink>}
+      {to && <LangLink to={to} data-testid={testid} className="inline-flex min-h-[40px] items-center gap-0.5 text-[13px] font-700 text-[#174B36]">{link}<ArrowRight className="h-3.5 w-3.5" /></LangLink>}
     </div>
   );
 }
@@ -129,7 +129,7 @@ export function MobileHome() {
             Mandia (ragi), indigenous rice, everyday dals and mustard oil have long been the backbone of the Odia kitchen —
             simple staples, cooked with care and passed down through generations.
           </p>
-          <LangLink to="/odisha-heritage" data-testid="mobile-heritage-cta" className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-700 text-[#E8B547]">
+          <LangLink to="/odisha-heritage" data-testid="mobile-heritage-cta" className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 text-[14px] font-700 text-[#E8B547]">
             Read our story<ArrowRight className="h-4 w-4" />
           </LangLink>
         </div>

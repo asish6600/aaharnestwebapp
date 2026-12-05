@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
 import api from "@/lib/api";
+import { MediaImg } from "@/lib/media";
 import { MobileHeader } from "@/components/mobile/MobileHeader";
 
 // Unique, non-competitor naming — Gift Ideas / Offers Zone / Meal Plans are permanently removed
@@ -107,8 +108,8 @@ export function Header() {
           </div>
           <div className="flex items-center gap-4 font-600">
             <span className="hidden items-center gap-1.5 md:inline-flex"><Truck className="h-3.5 w-3.5" />{t("util.freeShipping")}</span>
-            <LangLink to="/account/orders" data-testid="utility-track-order" className="inline-flex items-center gap-1.5 hover:text-amber"><PackageSearch className="h-3.5 w-3.5" />{t("util.trackOrder")}</LangLink>
-            <LangLink to="/support" data-testid="utility-support" className="inline-flex items-center gap-1.5 hover:text-amber"><Headphones className="h-3.5 w-3.5" /><span className="hidden sm:inline">{t("util.help")}</span></LangLink>
+            <LangLink to="/account/orders" data-testid="utility-track-order" className="inline-flex min-h-[36px] items-center gap-1.5 py-1 hover:text-amber"><PackageSearch className="h-3.5 w-3.5" />{t("util.trackOrder")}</LangLink>
+            <LangLink to="/support" data-testid="utility-support" className="inline-flex min-h-[36px] items-center gap-1.5 py-1 hover:text-amber"><Headphones className="h-3.5 w-3.5" /><span className="hidden sm:inline">{t("util.help")}</span></LangLink>
           </div>
         </div>
       </div>
@@ -155,7 +156,7 @@ export function Header() {
           <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-2">
             <button className="glass-pill hidden h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-left text-sm text-charcoal xl:inline-flex" data-testid="deliver-to">
               <MapPin className="h-5 w-5 shrink-0 text-forest" />
-              <span className="leading-tight"><span className="block text-[10px] leading-none text-charcoal/50">{t("header.deliverTo")}</span><span className="block font-700 leading-tight">{t("header.india")} 🇮🇳</span></span>
+              <span className="leading-tight"><span className="block text-[11px] leading-none text-charcoal/55">{t("header.deliverTo")}</span><span className="block font-700 leading-tight">{t("header.india")} 🇮🇳</span></span>
             </button>
             <div className="hidden sm:block"><LanguageSwitcher compact /></div>
             <span className="hidden md:contents"><AccountControl /></span>
@@ -184,7 +185,7 @@ export function Header() {
               <div className="grid grid-cols-3 gap-1">
                 {cats.map((c) => (
                   <DropdownMenuItem key={c.slug} onClick={() => navigate(`/categories/${c.slug}`)} data-testid={`mega-cat-${c.slug}`} className="flex items-center gap-2.5 rounded-xl px-2 py-2 hover:bg-cream/70">
-                    <img src={c.image} alt="" className="h-10 w-10 rounded-lg object-cover ring-1 ring-sage/30" />
+                    <MediaImg src={c.image} alt="" width="40" height="40" sizes="40px" loading="lazy" className="h-10 w-10 rounded-lg object-cover ring-1 ring-sage/30" />
                     <span className="text-sm font-600 text-charcoal">{catName(c.slug, c.name)}</span>
                   </DropdownMenuItem>
                 ))}

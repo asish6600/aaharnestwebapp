@@ -10,8 +10,8 @@
     "build:frontend": "yarn --cwd frontend build",
     "build": "yarn --cwd frontend install --frozen-lockfile && yarn --cwd frontend build",
     "lint": "node --check server.js && node --check server/app.js && node --check server/db.js && node --check server/config/env.js && node --check server/catalog-logic.js && node --check server/routes/index.js && node --check server/scripts/seed.js",
-    "test": "node --test server/catalog-logic.test.js server/tests/security.test.js server/tests/api-and-checkout.test.js server/tests/seed-guard.test.js server/tests/mongo-live.test.js",
-    "test:unit": "node --test server/catalog-logic.test.js server/tests/security.test.js server/tests/api-and-checkout.test.js server/tests/seed-guard.test.js",
+    "test": "node --test server/catalog-logic.test.js server/tests/security.test.js server/tests/api-and-checkout.test.js server/tests/seed-guard.test.js server/tests/qa-assets.test.js server/tests/mongo-live.test.js",
+    "test:unit": "node --test server/catalog-logic.test.js server/tests/security.test.js server/tests/api-and-checkout.test.js server/tests/seed-guard.test.js server/tests/qa-assets.test.js",
     "test:db": "node --test server/tests/mongo-live.test.js"
   },
   "dependencies": {

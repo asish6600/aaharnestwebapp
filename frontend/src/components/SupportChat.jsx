@@ -154,13 +154,13 @@ export function SupportChat() {
           onClick={() => setOpen(true)}
           aria-label={t("chat.open")}
           data-testid="support-chat-launcher"
-          className={`${hideOnPhone ? "max-md:hidden " : ""}fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-[60] inline-flex items-center gap-2 rounded-full bg-forest px-4 py-3 text-sm font-700 text-cream shadow-xl ring-1 ring-forest/20 transition-transform duration-200 hover:scale-[1.04] focus:outline-none focus:ring-2 focus:ring-amber md:bottom-7 md:right-7`}
+          className={`${hideOnPhone ? "max-md:hidden " : ""}fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-3 z-[60] inline-flex h-11 w-11 items-center justify-center rounded-full bg-forest text-sm font-700 text-cream shadow-xl ring-1 ring-forest/20 transition-transform duration-200 hover:scale-[1.04] focus:outline-none focus:ring-2 focus:ring-amber md:bottom-7 md:right-7 md:h-auto md:w-auto md:gap-2 md:px-4 md:py-3`}
         >
           <span className="relative flex h-6 w-6 items-center justify-center">
             <MessageCircle className="h-5 w-5" />
             <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber" />
           </span>
-          <span className="hidden sm:inline">{t("chat.open")}</span>
+          <span className="hidden md:inline">{t("chat.open")}</span>
         </button>
       )}
 

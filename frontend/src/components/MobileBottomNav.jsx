@@ -30,7 +30,7 @@ export function MobileBottomNav() {
               <span className="flex h-[60px] items-center justify-center">
                 <span className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2.5 py-1 transition-colors duration-200 ${it.active ? "bg-[#174B36]" : ""}`}>
                   <it.icon className={`h-[21px] w-[21px] ${it.active ? "text-white" : "text-[#65766B]"}`} strokeWidth={it.active ? 2.2 : 1.8} />
-                  <span className={`text-[10.5px] leading-tight ${it.active ? "font-700 text-white" : "font-500 text-[#65766B]"}`}>{it.label}</span>
+                  <span className={`text-[11px] leading-tight ${it.active ? "font-700 text-white" : "font-500 text-[#65766B]"}`}>{it.label}</span>
                 </span>
               </span>
             );

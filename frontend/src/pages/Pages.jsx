@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { Sprout, HandCoins, BadgeCheck, Truck, Leaf, HeartHandshake, Loader2, ArrowRight, MapPin } from "lucide-react";
 import api, { apiError } from "@/lib/api";
+import { MediaImg } from "@/lib/media";
 import { Container, Section, SectionHeading, PrimaryBtn, OutlineBtn, GreenBtn, PageLoader, useSEO } from "@/components/common";
 import { Eyebrow, MadeInIndiaBadge } from "@/components/Marks";
 import { RecipeCard } from "@/components/cards";
@@ -152,7 +153,7 @@ export function Farmers() {
             <div className="mt-6 grid gap-5 md:grid-cols-3">
               {farmers.map((f) => (
                 <div key={f.id} className="overflow-hidden rounded-2xl border border-sage/30 bg-white" data-testid={`farmer-card-${f.id}`}>
-                  <div className="relative"><img src={f.image} alt="Illustrative Odisha farm" className="aspect-[4/3] w-full object-cover" />
+                  <div className="relative"><MediaImg src={f.image} alt="Illustrative Odisha farm" loading="lazy" width="480" height="360" sizes="(max-width: 768px) 100vw, 33vw" className="aspect-[4/3] w-full object-cover" />
                     {f.demo && <span className="absolute left-3 top-3 rounded-full bg-charcoal/85 px-2.5 py-1 text-[11px] font-600 text-cream">Illustrative</span>}
                   </div>
                   <div className="p-5"><p className="inline-flex items-center gap-1.5 text-xs font-700 uppercase tracking-widest text-amber"><MapPin className="h-3.5 w-3.5" />{f.district || f.region} · {f.crop}</p>
@@ -183,12 +184,12 @@ export function WhyAaharNest() {
   ];
   return (
     <Section><Container>
-      <SectionHeading eyebrow="Why AaharNest" title="More Than a Food Store" sub="AaharNest exists to make quality food more accessible while creating better relationships between customers, farmers and local producers." />
+      <SectionHeading as="h1" eyebrow="Why AaharNest" title="More Than a Food Store" sub="AaharNest exists to make quality food more accessible while creating better relationships between customers, farmers and local producers." />
       <div className="grid gap-5 md:grid-cols-2">
         {blocks.map(([t, b, Icon]) => (
           <div key={t} className="flex gap-4 rounded-2xl border border-sage/30 bg-white p-6">
             <Icon className="h-8 w-8 shrink-0 text-forest" />
-            <div><h3 className="text-lg font-700 text-charcoal">{t}</h3><p className="mt-1 text-sm text-charcoal/70">{b}</p></div>
+            <div><h2 className="text-lg font-700 text-charcoal">{t}</h2><p className="mt-1 text-sm text-charcoal/70">{b}</p></div>
           </div>
         ))}
       </div>
@@ -271,7 +272,7 @@ export function Nutrition() {
   useEffect(() => { api.get("/articles?category=Nutrition").then((r) => setArticles(r.data.articles)).catch(() => setArticles([])); }, []);
   return (
     <Section><Container>
-      <SectionHeading eyebrow="Nutrition" title="Balanced, factual nutrition" sub="Information to support better everyday choices. These ingredients can be part of a balanced diet — not a treatment." />
+      <SectionHeading as="h1" eyebrow="Nutrition" title="Balanced, factual nutrition" sub="Information to support better everyday choices. These ingredients can be part of a balanced diet — not a treatment." />
       {!articles ? <PageLoader /> : (
         <div className="grid gap-5 md:grid-cols-3">{articles.map((a) => <RecipeArticleLink key={a.slug} a={a} />)}</div>
       )}
@@ -281,8 +282,8 @@ export function Nutrition() {
 function RecipeArticleLink({ a }) {
   return (
     <LangLink to={`/articles/${a.slug}`} className="group block overflow-hidden rounded-2xl border border-sage/30 bg-white shadow-sm hover:shadow-md">
-      <div className="aspect-[16/10] overflow-hidden"><img src={a.image} alt={a.title} className="h-full w-full object-cover transition-transform group-hover:scale-105" /></div>
-      <div className="p-4"><h3 className="font-serif text-lg text-charcoal">{a.title}</h3><p className="mt-1 line-clamp-2 text-sm text-charcoal/60">{a.summary}</p></div>
+      <div className="aspect-[16/10] overflow-hidden"><MediaImg src={a.image} alt={a.title} loading="lazy" width="480" height="300" sizes="(max-width: 768px) 100vw, 33vw" className="h-full w-full object-cover transition-transform group-hover:scale-105" /></div>
+      <div className="p-4"><h2 className="font-serif text-lg text-charcoal">{a.title}</h2><p className="mt-1 line-clamp-2 text-sm text-charcoal/60">{a.summary}</p></div>
     </LangLink>
   );
 }
@@ -304,20 +305,20 @@ export function Support() {
   const field = "w-full rounded-xl border border-sage/50 bg-white px-4 py-2.5 outline-none focus:border-forest";
   return (
     <Section><Container className="max-w-2xl">
-      <SectionHeading eyebrow="Support" title="We're here to help" sub="Questions about an order, delivery, a product or your account? Send us a message." />
+      <SectionHeading as="h1" eyebrow="Support" title="We're here to help" sub="Questions about an order, delivery, a product or your account? Send us a message." />
       <form onSubmit={submit} noValidate className="space-y-4 rounded-3xl border border-sage/30 bg-white p-7" data-testid="support-form">
         <input className="hidden" tabIndex={-1} autoComplete="off" value={form.website} onChange={set("website")} aria-hidden />
         <div className="grid gap-4 sm:grid-cols-2">
-          <input required placeholder="Name" value={form.name} onChange={set("name")} data-testid="support-name" className={field} />
-          <div><input required type="email" placeholder="Email" value={form.email} onChange={(e) => { set("email")(e); setEmailErr(""); }} aria-invalid={!!emailErr} data-testid="support-email" className={`${field} ${emailErr ? "border-destructive" : ""}`} />{emailErr && <p className="mt-1 text-xs text-destructive" data-testid="support-email-error">{emailErr}</p>}</div>
+          <div><label htmlFor="support-name" className="sr-only">Your name</label><input id="support-name" required placeholder="Name" aria-label="Your name" value={form.name} onChange={set("name")} data-testid="support-name" className={field} /></div>
+          <div><label htmlFor="support-email" className="sr-only">Email address</label><input id="support-email" required type="email" placeholder="Email" aria-label="Email address" value={form.email} onChange={(e) => { set("email")(e); setEmailErr(""); }} aria-invalid={!!emailErr} data-testid="support-email" className={`${field} ${emailErr ? "border-destructive" : ""}`} />{emailErr && <p className="mt-1 text-xs text-destructive" data-testid="support-email-error">{emailErr}</p>}</div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <input required placeholder="Subject" value={form.subject} onChange={set("subject")} data-testid="support-subject" className={field} />
-          <select value={form.category} onChange={set("category")} data-testid="support-category" className={field}>
+          <div><label htmlFor="support-subject" className="sr-only">Subject</label><input id="support-subject" required placeholder="Subject" aria-label="Subject" value={form.subject} onChange={set("subject")} data-testid="support-subject" className={field} /></div>
+          <div><label htmlFor="support-category" className="sr-only">Category</label><select id="support-category" value={form.category} onChange={set("category")} aria-label="Support topic" data-testid="support-category" className={field}>
             {["Order","Delivery","Payment","Product","Account","Recipe","Other"].map((c) => <option key={c}>{c}</option>)}
-          </select>
+          </select></div>
         </div>
-        <textarea required rows={5} placeholder="How can we help?" value={form.message} onChange={set("message")} data-testid="support-message" className={field} />
+        <div><label htmlFor="support-message" className="sr-only">Message</label><textarea id="support-message" required rows={5} placeholder="How can we help?" aria-label="How can we help?" value={form.message} onChange={set("message")} data-testid="support-message" className={field} /></div>
         <PrimaryBtn type="submit" disabled={busy} data-testid="support-submit">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Send message"}</PrimaryBtn>
       </form>
       <div className="mt-6 rounded-3xl bg-forest p-7 text-cream" data-testid="support-bot-callout">

@@ -10,11 +10,11 @@ export function Footer() {
   const col = (title, links) => (
     <div>
       <p className="text-[11px] font-700 uppercase tracking-[0.22em] text-amber/90">{title}</p>
-      <ul className="mt-4 space-y-2.5">
+      <ul className="mt-3 space-y-0.5">
         {links.map(([label, to]) => (
           <li key={to}>
             <LangLink to={to} data-testid={`footer-${to}`}
-              className="group inline-flex items-center gap-1.5 text-sm text-cream/70 transition-colors duration-200 hover:text-cream">
+              className="group inline-flex min-h-[36px] items-center gap-1.5 py-1 text-sm text-cream/70 transition-colors duration-200 hover:text-cream">
               <span className="h-px w-0 bg-amber transition-all duration-300 group-hover:w-3" />{label}
             </LangLink>
           </li>

@@ -48,14 +48,14 @@ function CoinsChip({ price, slug }) {
   const n = coinsFor(price, cfg);
   if (!n) return null;
   return (
-    <span className="pc-coins inline-flex w-fit items-center gap-1 rounded-full bg-[#E8B547]/[0.14] px-1.5 py-[2px] text-[10.5px] font-700 text-[#8A6212] ring-1 ring-[#E8B547]/40 sm:text-[11px]"
+    <span className="pc-coins inline-flex w-fit items-center gap-1 rounded-full bg-[#E8B547]/[0.14] px-2 py-[2px] text-[11px] font-700 text-[#8A6212] ring-1 ring-[#E8B547]/40"
       data-testid={`coins-${slug}`} title={`Earn ${n} AaharNest Coins on this item`}>
       <Coins className="h-3 w-3 text-[#C9921A]" aria-hidden />Earn {n} Coins
     </span>
   );
 }
 
-export function ProductCard({ p, className = "" }) {
+export function ProductCard({ p, className = "", titleAs: TitleTag = "h3" }) {
   const { cart, add, update, remove } = useCart();
   const { t } = useI18n();
   const wl = useWishlist();
@@ -104,7 +104,7 @@ export function ProductCard({ p, className = "" }) {
       {/* IMAGE */}
       <LangLink to={`/product/${p.slug}`} className="pc-media relative block aspect-[6/5] overflow-hidden bg-gradient-to-b from-[#F8F4EA] to-[#EEE7D6] min-[400px]:aspect-[4/3] sm:aspect-square"
         data-testid={`product-link-${p.slug}`} aria-label={p.name}>
-        <ProductImg p={p} alt={p.name} loading="lazy" className="pc-img h-full w-full object-cover" />
+        <ProductImg p={p} alt={p.name} loading="lazy" width="400" height="400" sizes="(max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw" className="pc-img h-full w-full object-cover" />
         <span className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[rgba(7,59,41,0.18)] to-transparent" aria-hidden />
         <PackBrandTag className="absolute bottom-1.5 right-1.5 z-[1]" compact />
         {soldOut && <span className="absolute inset-x-0 bottom-0 z-[2] bg-[#073B29]/85 py-1 text-center text-[11px] font-700 uppercase tracking-wide text-white backdrop-blur-sm">{t("common.outOfStock")}</span>}
@@ -113,29 +113,29 @@ export function ProductCard({ p, className = "" }) {
       {/* badges + wishlist (over the image) */}
       <div className="pointer-events-none absolute left-2 top-2 z-[2] flex flex-col items-start gap-1">
         {p.discount > 0 && (
-          <span className="rounded-full bg-gradient-to-r from-[#174B36] to-[#00A86B] px-2 py-[3px] text-[10.5px] font-800 uppercase leading-none tracking-wide text-white shadow-[0_4px_10px_-4px_rgba(0,168,107,.7)]"
+          <span className="rounded-full bg-gradient-to-r from-[#174B36] to-[#00A86B] px-2 py-[3px] text-[11px] font-800 uppercase leading-none tracking-wide text-white shadow-[0_4px_10px_-4px_rgba(0,168,107,.7)]"
             data-testid={`discount-badge-${p.slug}`}>{p.discount}% {t("common.off")}</span>
         )}
-        {deal?.live && <span className="rounded-full bg-[#E8B547] px-2 py-[3px] text-[10px] font-800 uppercase leading-none tracking-wide text-[#172E24] shadow-sm" data-testid={`deal-badge-${p.slug}`}>{deal.badge}</span>}
-        {deal?.ended && <span className="rounded-full bg-[#172E24]/80 px-2 py-[3px] text-[10px] font-700 uppercase leading-none text-white" data-testid={`deal-ended-${p.slug}`}>Deal ended</span>}
+        {deal?.live && <span className="rounded-full bg-[#E8B547] px-2 py-[3px] text-[11px] font-800 uppercase leading-none tracking-wide text-[#172E24] shadow-sm" data-testid={`deal-badge-${p.slug}`}>{deal.badge}</span>}
+        {deal?.ended && <span className="rounded-full bg-[#172E24]/80 px-2 py-[3px] text-[11px] font-700 uppercase leading-none text-white" data-testid={`deal-ended-${p.slug}`}>Deal ended</span>}
       </div>
       <button type="button" onClick={toggleWish} aria-pressed={wished} aria-label={wished ? "Remove from wishlist" : "Add to wishlist"} data-testid={`wishlist-${p.slug}`}
-        className="absolute right-2 top-2 z-[2] flex h-8 w-8 items-center justify-center rounded-full bg-white/75 shadow-[0_4px_12px_-4px_rgba(7,59,41,.35)] ring-1 ring-white/70 backdrop-blur-md transition-[transform,background-color] duration-200 hover:bg-white active:scale-90">
+        className="absolute right-2 top-2 z-[2] flex h-10 w-10 items-center justify-center rounded-full bg-white/80 shadow-[0_4px_12px_-4px_rgba(7,59,41,.35)] ring-1 ring-white/70 backdrop-blur-md transition-[transform,background-color] duration-200 hover:bg-white active:scale-90 md:h-9 md:w-9">
         <Heart onAnimationEnd={() => setPop(false)} className={`h-4 w-4 transition-colors duration-200 ${wished ? "fill-[#E5484D] text-[#E5484D]" : "text-[#65766B]"} ${pop ? "pc-heart-pop" : ""}`} />
       </button>
 
       {/* INFO */}
       <div className="flex flex-1 flex-col px-2.5 pb-2.5 pt-2 sm:px-3.5 sm:pb-3.5 sm:pt-3">
-        <p className="flex min-w-0 items-center gap-1 text-[9.5px] font-700 uppercase tracking-[0.13em] text-[#65766B] sm:text-[10px]">
+        <p className="flex min-w-0 items-center gap-1 text-[11px] font-700 uppercase tracking-[0.09em] text-[#65766B]">
           <Leaf className="h-2.5 w-2.5 shrink-0 text-[#00A86B]" aria-hidden /><span className="truncate">{seller}</span>
         </p>
         <LangLink to={`/product/${p.slug}`} className="mt-1 block">
-          <h3 className="line-clamp-2 min-h-[2.5em] text-[13px] font-600 leading-[1.25] text-[#172E24] transition-colors duration-200 group-hover:text-[#174B36] sm:text-[14.5px]">{p.name}</h3>
+          <TitleTag className="line-clamp-2 min-h-[2.5em] text-[13px] font-600 leading-[1.25] text-[#172E24] transition-colors duration-200 group-hover:text-[#174B36] sm:text-[14.5px]">{p.name}</TitleTag>
         </LangLink>
         {p.odia_name
           ? <p className="mt-0.5 truncate font-serif text-[11.5px] italic leading-tight text-[#174B36]/80" data-testid={`product-odia-name-${p.slug}`}>{p.odia_name}</p>
           : <p className="mt-0.5 h-[14px]" aria-hidden />}
-        {p.pack_size && <span className="mt-1.5 w-fit rounded-md bg-[#F8F4EA] px-1.5 py-[2px] text-[10.5px] font-600 text-[#65766B] ring-1 ring-[#073B29]/[0.06] sm:text-[11px]" data-testid={`pack-size-${p.slug}`}>{p.pack_size}</span>}
+        {p.pack_size && <span className="mt-1.5 w-fit rounded-md bg-[#F8F4EA] px-1.5 py-[2px] text-[11px] font-600 text-[#65766B] ring-1 ring-[#073B29]/[0.06]" data-testid={`pack-size-${p.slug}`}>{p.pack_size}</span>}
 
         <div className="mt-auto pt-2">
           <div className="flex flex-wrap items-baseline gap-x-1.5">
@@ -144,11 +144,11 @@ export function ProductCard({ p, className = "" }) {
           </div>
           <div className="mt-1.5 flex min-h-[18px] flex-wrap items-center gap-1.5">
             <CoinsChip price={p.price} slug={p.slug} />
-            {deal?.live && <DealClock endsAt={deal.ends_at} className="text-[10.5px]" />}
+            {deal?.live && <DealClock endsAt={deal.ends_at} className="text-[11px]" />}
           </div>
 
           {/* ACTION */}
-          <div className="mt-2 h-9 sm:h-10">
+          <div className="mt-2 h-10">
             {qty > 0 && !added ? (
               <div className="pc-qty grid h-full grid-cols-[2.25rem_1fr_2.25rem] items-center rounded-full bg-[#073B29]/[0.05] ring-1 ring-[#174B36]/25" data-testid={`qty-stepper-${p.slug}`}>
                 <button type="button" onClick={() => step(-1)} disabled={busy} aria-label="Decrease quantity" data-testid={`qty-dec-${p.slug}`}

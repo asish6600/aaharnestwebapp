@@ -103,7 +103,7 @@ export function Recipes() {
             <li>• Save your favourite recipes to your account</li>
           </ul>
         </div>
-        <div className="flex justify-center"><AuthForm onSuccess={() => refresh()} /></div>
+        <div className="flex justify-center"><AuthForm headingAs="h2" onSuccess={() => refresh()} /></div>
       </Container>
     </Section>
   );
@@ -127,7 +127,7 @@ export function Recipes() {
   return (
     <Section>
       <Container>
-        <SectionHeading eyebrow="Odia Kitchen"
+        <SectionHeading as="h1" eyebrow="Odia Kitchen"
           title="Authentic Recipes from Odisha"
           sub="Only Odia cooking — the pitha, dalma, pakhala and besara that belong to this state, grouped by the meal they are actually eaten at." />
 

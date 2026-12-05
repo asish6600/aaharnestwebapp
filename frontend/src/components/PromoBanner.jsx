@@ -63,7 +63,7 @@ export function Countdown({ endIso, className = "", light = true }) {
   const cell = (v, l) => (
     <div className="flex flex-col items-center">
       <span className={`min-w-[2.2rem] rounded-lg px-2 py-1 font-800 tabular-nums ${light ? "bg-cream/15 text-cream" : "bg-charcoal/10 text-charcoal"}`} data-testid={`countdown-${l}`}>{String(v).padStart(2, "0")}</span>
-      <span className={`mt-1 text-[10px] uppercase tracking-wider ${light ? "text-cream/60" : "text-charcoal/50"}`}>{l}</span>
+      <span className={`mt-1 text-[11px] uppercase tracking-wider ${light ? "text-cream/65" : "text-charcoal/55"}`}>{l}</span>
     </div>
   );
   return (

@@ -92,11 +92,14 @@ export default function Faq() {
 
         <div className="mt-8 flex flex-col gap-4">
           <div className="relative max-w-md">
+            <label htmlFor="faq-search" className="sr-only">Search FAQs</label>
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-charcoal/40" />
             <input
+              id="faq-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search the FAQ…"
+              aria-label="Search the FAQ"
               data-testid="faq-search"
               className="w-full rounded-full border border-sage/50 bg-white py-3 pl-11 pr-4 text-sm outline-none transition-colors focus:border-forest"
             />

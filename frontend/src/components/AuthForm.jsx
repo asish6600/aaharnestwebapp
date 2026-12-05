@@ -5,7 +5,7 @@ import { useAuth, apiError } from "@/context/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { Logo } from "@/components/Logo";
 
-export function AuthForm({ onSuccess }) {
+export function AuthForm({ onSuccess, headingAs: HeadingTag = "h1" }) {
   const { t } = useI18n();
   const { checkEmail, requestOtp, verifyOtp, login, forgot, reset } = useAuth();
   const [step, setStep] = useState("email"); // email | password | otp | forgot | resetpw
@@ -44,12 +44,13 @@ export function AuthForm({ onSuccess }) {
       {step === "email" && (
         <form onSubmit={onContinue} className="space-y-4">
           <div className="text-center">
-            <h1 className="font-serif text-2xl text-forest">{t("auth.welcome")}</h1>
+            <HeadingTag className="font-serif text-2xl text-forest">{t("auth.welcome")}</HeadingTag>
             <p className="mt-1 text-sm text-charcoal/65">{t("auth.emailPrompt")}</p>
           </div>
           <div className="relative">
+            <label htmlFor="auth-email-input" className="sr-only">{t("auth.email")}</label>
             <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-forest" />
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("auth.email")} data-testid="auth-email-input" className={`${field} pl-10`} />
+            <input id="auth-email-input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("auth.email")} aria-label={t("auth.email")} data-testid="auth-email-input" className={`${field} pl-10`} />
           </div>
           <button type="submit" disabled={busy} data-testid="auth-continue-btn" className={primary}>{busy ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : t("common.continue")}</button>
         </form>
@@ -58,8 +59,9 @@ export function AuthForm({ onSuccess }) {
       {step === "password" && (
         <form onSubmit={onPassword} className="space-y-4">
           <Back onClick={() => setStep("email")} />
-          <div className="text-center"><h1 className="font-serif text-2xl text-forest">{t("auth.welcomeBack")}</h1><p className="mt-1 text-sm text-charcoal/60">{email}</p></div>
-          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t("auth.password")} data-testid="auth-password-input" className={field} />
+          <div className="text-center"><HeadingTag className="font-serif text-2xl text-forest">{t("auth.welcomeBack")}</HeadingTag><p className="mt-1 text-sm text-charcoal/60">{email}</p></div>
+          <label htmlFor="auth-password-input" className="sr-only">{t("auth.password")}</label>
+          <input id="auth-password-input" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t("auth.password")} aria-label={t("auth.password")} data-testid="auth-password-input" className={field} />
           <button type="submit" disabled={busy} data-testid="auth-login-btn" className={primary}>{busy ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : t("common.signIn")}</button>
           <div className="flex items-center justify-between text-sm">
             <button type="button" onClick={onSwitchToOtp} data-testid="auth-use-otp-btn" className="font-600 text-forest hover:underline">{t("auth.useOtp")}</button>
@@ -71,9 +73,9 @@ export function AuthForm({ onSuccess }) {
       {step === "otp" && (
         <form onSubmit={onVerify} className="space-y-4">
           <Back onClick={() => setStep("email")} />
-          <div className="text-center"><h1 className="font-serif text-2xl text-forest">{t("auth.otpSent")}</h1><p className="mt-1 text-sm text-charcoal/60">{email}</p></div>
-          {newUser && <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("auth.name")} data-testid="auth-name-input" className={field} />}
-          <input inputMode="numeric" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="••••••" data-testid="auth-otp-input" className={`${field} text-center text-2xl tracking-[0.5em]`} />
+          <div className="text-center"><HeadingTag className="font-serif text-2xl text-forest">{t("auth.otpSent")}</HeadingTag><p className="mt-1 text-sm text-charcoal/60">{email}</p></div>
+          {newUser && <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("auth.name")} aria-label={t("auth.name")} data-testid="auth-name-input" className={field} />}
+          <input inputMode="numeric" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="••••••" aria-label="6-digit verification code" data-testid="auth-otp-input" className={`${field} text-center text-2xl tracking-[0.5em]`} />
           <button type="submit" disabled={busy} data-testid="auth-verify-btn" className={primary}>{busy ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : t("auth.verify")}</button>
           <button type="button" onClick={onSwitchToOtp} data-testid="auth-resend-btn" className="w-full text-center text-sm font-600 text-forest hover:underline">{t("auth.resend")}</button>
         </form>
@@ -82,7 +84,7 @@ export function AuthForm({ onSuccess }) {
       {step === "forgot" && (
         <form onSubmit={onForgot} className="space-y-4">
           <Back onClick={() => setStep("password")} />
-          <div className="text-center"><h1 className="font-serif text-2xl text-forest">Reset your password</h1><p className="mt-1 text-sm text-charcoal/60">We'll email a 6-digit code to {email}.</p></div>
+          <div className="text-center"><HeadingTag className="font-serif text-2xl text-forest">Reset your password</HeadingTag><p className="mt-1 text-sm text-charcoal/60">We'll email a 6-digit code to {email}.</p></div>
           <button type="submit" disabled={busy} data-testid="auth-send-reset-btn" className={primary}>{busy ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : "Send reset code"}</button>
         </form>
       )}
@@ -90,9 +92,9 @@ export function AuthForm({ onSuccess }) {
       {step === "resetpw" && (
         <form onSubmit={onReset} className="space-y-4">
           <Back onClick={() => setStep("forgot")} />
-          <div className="text-center"><h1 className="font-serif text-2xl text-forest">Set a new password</h1></div>
-          <input inputMode="numeric" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" data-testid="reset-code-input" className={`${field} text-center tracking-[0.3em]`} />
-          <input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password (min 8 chars)" data-testid="reset-password-input" className={field} />
+          <div className="text-center"><HeadingTag className="font-serif text-2xl text-forest">Set a new password</HeadingTag></div>
+          <input inputMode="numeric" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" aria-label="6-digit reset code" data-testid="reset-code-input" className={`${field} text-center tracking-[0.3em]`} />
+          <input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password (min 8 chars)" aria-label="New password" data-testid="reset-password-input" className={field} />
           <button type="submit" disabled={busy} data-testid="reset-submit-btn" className={primary}>{busy ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : "Update password"}</button>
         </form>
       )}

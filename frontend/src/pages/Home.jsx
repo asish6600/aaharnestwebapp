@@ -6,6 +6,7 @@ import {
   Quote,
 } from "lucide-react";
 import api from "@/lib/api";
+import { MediaImg } from "@/lib/media";
 import { useI18n } from "@/lib/i18n";
 import { Container, Section, SectionHeading, PrimaryBtn, OutlineBtn, GreenBtn, useSEO } from "@/components/common";
 import { siteOrigin } from "@/lib/siteOrigin";
@@ -79,7 +80,22 @@ const CAT_SHORT = {
 
 function CategoryStrip({ cats }) {
   const { catName } = useI18n();
-  if (!cats.length) return null;
+  if (!cats.length) {
+    return (
+      <div className="sticky top-0 z-20 h-[116px] border-b border-sage/25 bg-white/80 backdrop-blur-xl" aria-hidden="true">
+        <Container>
+          <div className="flex gap-5 overflow-hidden py-4">
+            {Array.from({ length: 10 }).map((_, idx) => (
+              <div key={idx} className="flex shrink-0 flex-col items-center gap-2">
+                <div className="h-16 w-16 animate-pulse rounded-2xl bg-sage/20" />
+                <div className="h-3 w-14 animate-pulse rounded bg-sage/20" />
+              </div>
+            ))}
+          </div>
+        </Container>
+      </div>
+    );
+  }
   return (
     <div className="sticky top-0 z-20 border-b border-sage/25 bg-white/80 backdrop-blur-xl">
       <Container>
@@ -93,7 +109,7 @@ function CategoryStrip({ cats }) {
                 title={fullName}
                 className="group flex shrink-0 flex-col items-center gap-2">
                 <span className={`relative h-16 w-16 overflow-hidden rounded-2xl ${tint} p-0.5 ring-1 ${ring} transition-[transform,box-shadow] duration-300 group-hover:-translate-y-1 group-hover:shadow-md`}>
-                  <img src={c.image} alt={fullName} loading="lazy" className="h-full w-full rounded-[0.85rem] object-cover" />
+                  <MediaImg src={c.image} alt={fullName} loading="eager" width="64" height="64" sizes="64px" className="h-full w-full rounded-[0.85rem] object-cover" />
                   <span className="absolute bottom-0.5 right-0.5 flex h-6 w-6 items-center justify-center rounded-lg bg-white/95 shadow-sm">
                     <Icon className="h-3.5 w-3.5 text-forest" strokeWidth={2} aria-hidden />
                   </span>
@@ -167,7 +183,7 @@ function HeroCarousel() {
         <AnimatePresence mode="wait">
           <motion.div key={s.key} initial={{ opacity: 0, scale: 1.05 }} animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }} transition={{ duration: 0.8, ease: "easeOut" }} className="absolute inset-0">
-            <img src={s.img} alt="" className="absolute inset-0 h-full w-full object-cover opacity-55" />
+            <MediaImg src={s.img} alt="" loading="eager" fetchPriority="high" decoding="sync" width="1280" height="560" sizes="(min-width: 1440px) 1280px, 100vw" className="absolute inset-0 h-full w-full object-cover opacity-55" />
             <div className={`absolute inset-0 bg-gradient-to-r ${s.tint || "from-charcoal/90 via-charcoal/55 to-transparent"}`} />
             <div className="absolute inset-0 bg-gradient-to-t from-charcoal/70 via-transparent to-transparent" />
           </motion.div>

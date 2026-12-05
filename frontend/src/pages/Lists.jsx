@@ -35,7 +35,7 @@ function ListPage({ param, title, eyebrow, sub, Icon, testid, showBanner = false
           <>
             <p className="mb-4 text-xs text-charcoal/55">{products.length} {products.length === 1 ? "item" : "items"}</p>
             <div className={cols ? `grid grid-cols-2 gap-4 ${cols}` : PRODUCT_GRID} data-testid="list-product-grid">
-              {products.map((p) => <Card key={p.slug} p={p} />)}
+              {products.map((p) => <Card key={p.slug} p={p} titleAs="h2" />)}
             </div>
           </>
         )}

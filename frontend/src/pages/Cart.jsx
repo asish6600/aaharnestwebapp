@@ -4,6 +4,7 @@ import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { inr } from "@/lib/api";
+import { ProductImg } from "@/components/ProductImg";
 import { Container, Section, SectionHeading, EmptyState, PrimaryBtn, useSEO } from "@/components/common";
 import { LangLink, useLangNavigate } from "@/components/LangLink";
 
@@ -16,19 +17,19 @@ export default function Cart() {
 
   if (count === 0) return (
     <Section><Container>
-      <SectionHeading eyebrow="Cart" title={t("cart.title")} />
+      <SectionHeading as="h1" eyebrow="Cart" title={t("cart.title")} />
       <EmptyState icon={ShoppingBag} title={t("cart.empty")} cta={<PrimaryBtn as={LangLink} to="/shop" data-testid="cart-empty-cta">{t("cart.continue")}</PrimaryBtn>} />
     </Container></Section>
   );
 
   return (
     <Section><Container>
-      <SectionHeading eyebrow="Cart" title={t("cart.title")} />
+      <SectionHeading as="h1" eyebrow="Cart" title={t("cart.title")} />
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <div className="space-y-3" data-testid="cart-items">
           {cart.items.map((it) => (
             <div key={it.slug} className="flex gap-4 rounded-2xl border border-sage/30 bg-white p-4">
-              <img src={it.image} alt={it.name} loading="lazy" decoding="async" className="h-24 w-24 rounded-xl object-cover" />
+              <ProductImg p={it} alt={it.name} loading="lazy" width="96" height="96" sizes="96px" className="h-24 w-24 rounded-xl object-cover" />
               <div className="flex flex-1 flex-col">
                 <div className="flex justify-between">
                   <div>{it.custom_combo ? <span className="font-600 text-charcoal">{it.name}</span> : <LangLink to={`/product/${it.slug}`} className="font-600 text-charcoal hover:text-forest">{it.name}</LangLink>}<p className="text-xs text-charcoal/55">{it.pack_size}{it.combo_discount_pct ? ` · ${it.combo_discount_pct}% bundle discount` : ""}</p>
@@ -50,7 +51,7 @@ export default function Cart() {
         </div>
 
         <aside className="h-fit rounded-2xl border border-sage/30 bg-white p-6">
-          <h3 className="font-serif text-xl text-charcoal">Order Summary</h3>
+          <h2 className="font-serif text-xl text-charcoal">Order Summary</h2>
           <dl className="mt-4 space-y-2 text-sm">
             <Row label={t("cart.subtotal")} value={inr(cart.subtotal)} />
             <Row label={t("cart.shipping")} value={cart.shipping === 0 ? t("cart.free") : inr(cart.shipping)} />

@@ -10,6 +10,7 @@ import { path } from "@/components/LangLink";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PackBrandTag } from "@/components/Logo";
 import { ProductImg } from "@/components/ProductImg";
+import { MediaImg } from "@/lib/media";
 import { CoinsBadge } from "@/lib/coins";
 import { categoryIcon } from "@/lib/categoryIcons";
 
@@ -77,9 +78,10 @@ function OrganicMark({ p }) {
 export { ProductCard } from "@/components/product/ProductCard";
 
 /* Combo Boxes are sold as a whole bundle — the card makes the contents and the saving explicit. */
-export function ComboCard({ p }) {
+export function ComboCard({ p, titleAs: TitleTag = "h3" }) {
   const { add } = useCart();
-  const { isAuthed } = useAuth();
+  const { isAuthed, } = useAuth();
+  const { t } = useI18n();
   const navigate = useLangNavigate();
   const included = String(p.net_quantity || "").split(", ").filter(Boolean);
   const savings = Math.max(0, (p.mrp || 0) - (p.price || 0));
@@ -94,15 +96,15 @@ export function ComboCard({ p }) {
   return (
     <div className="group flex flex-col overflow-hidden rounded-3xl border border-sage/30 bg-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg" data-testid={`combo-card-${p.slug}`}>
       <LangLink to={`/product/${p.slug}`} className="relative block aspect-[16/10] overflow-hidden bg-cream">
-        <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+        <ProductImg p={p} alt={p.name} loading="lazy" width="640" height="400" sizes="(max-width: 768px) 100vw, 33vw" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
         <PackBrandTag className="absolute bottom-2 right-2 z-10" />
-        <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-1 text-[10px] font-800 uppercase tracking-wide text-cream"><Boxes className="h-3 w-3" />Combo Box</span>
+        <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-1 text-[11px] font-800 uppercase tracking-wide text-cream"><Boxes className="h-3 w-3" />Combo Box</span>
         {p.discount > 0 && <span className="absolute right-3 top-3 rounded-full bg-amber px-2.5 py-1 text-xs font-800 text-charcoal">{p.discount}% OFF</span>}
         {soldOut && <span className="absolute inset-x-0 bottom-0 bg-charcoal/80 py-1.5 text-center text-xs font-600 text-cream">{t("common.outOfStock")}</span>}
       </LangLink>
       <div className="flex flex-1 flex-col gap-3 p-5">
         <div>
-          <LangLink to={`/product/${p.slug}`}><h3 className="font-serif text-xl leading-snug text-charcoal">{p.name}</h3></LangLink>
+          <LangLink to={`/product/${p.slug}`}><TitleTag className="font-serif text-xl leading-snug text-charcoal">{p.name}</TitleTag></LangLink>
           <p className="mt-1 text-sm text-charcoal/60">{p.short_description}</p>
         </div>
         <div className="rounded-2xl bg-cream/60 p-3">
@@ -135,20 +137,20 @@ export function ComboCard({ p }) {
   );
 }
 
-export function CategoryCard({ c }) {
+export function CategoryCard({ c, titleAs: TitleTag = "h2" }) {
   const { t, catName } = useI18n();
   const { Icon, tagline } = categoryIcon(c.slug);
   return (
     <LangLink to={`/categories/${c.slug}`} data-testid={`category-card-${c.slug}`}
       className="group relative flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-2xl border border-sage/30 bg-forest shadow-sm transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_16px_40px_rgba(23,74,53,0.22)]">
-      <img src={c.image} alt={c.name} loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-700 group-hover:scale-105" />
+      <MediaImg src={c.image} alt={c.name} loading="lazy" width="400" height="500" sizes="(max-width: 768px) 50vw, 25vw" className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-700 group-hover:scale-105" />
       <div className="absolute inset-0 bg-gradient-to-t from-forest via-forest/45 to-transparent" />
       <span className="absolute left-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-cream/95 shadow-sm ring-1 ring-forest/10 backdrop-blur transition-transform duration-300 group-hover:scale-110"
         data-testid={`category-icon-${c.slug}`}>
         <Icon className="h-4.5 w-4.5 text-forest" strokeWidth={1.8} aria-hidden />
       </span>
       <div className="relative p-4">
-        <h3 className="font-serif text-xl text-cream">{catName(c.slug, c.name)}</h3>
+        <TitleTag className="font-serif text-xl text-cream">{catName(c.slug, c.name)}</TitleTag>
         <p className="mt-1 line-clamp-2 text-xs text-cream/80">{c.note || tagline}</p>
         <span className="mt-2 inline-flex translate-y-2 items-center gap-1 text-xs font-600 text-amber opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">{t("common.shopNow")} →</span>
       </div>
@@ -156,15 +158,15 @@ export function CategoryCard({ c }) {
   );
 }
 
-export function RecipeCard({ r, locked = false }) {
+export function RecipeCard({ r, locked = false, titleAs: TitleTag = "h3" }) {
   const Inner = (
     <>
       <div className="relative aspect-[4/3] overflow-hidden bg-cream">
-        <img src={r.image} alt={r.imageAlt || r.title} loading="lazy" className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${locked ? "blur-[3px]" : ""}`} />
-        {r.category && <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-700 uppercase tracking-wide text-forest backdrop-blur">{r.category}</span>}
+        <MediaImg src={r.image} alt={r.imageAlt || r.title} loading="lazy" width="400" height="300" sizes="(max-width: 768px) 50vw, 25vw" className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${locked ? "blur-[3px]" : ""}`} />
+        {r.category && <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-700 uppercase tracking-wide text-forest backdrop-blur">{r.category}</span>}
       </div>
       <div className="p-4">
-        <h3 className="font-600 leading-snug text-charcoal">{r.title}</h3>
+        <TitleTag className="font-600 leading-snug text-charcoal">{r.title}</TitleTag>
         <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-charcoal/55">
           {r.minutes && <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{r.minutes} min</span>}
           {r.difficulty && <span>{r.difficulty}</span>}
@@ -178,16 +180,16 @@ export function RecipeCard({ r, locked = false }) {
   return <LangLink to={`/recipes/${r.slug}`} className={cls} data-testid={`recipe-card-${r.slug}`}>{Inner}</LangLink>;
 }
 
-export function ArticleCard({ a }) {
+export function ArticleCard({ a, titleAs: TitleTag = "h3" }) {
   return (
     <LangLink to={`/articles/${a.slug}`} data-testid={`article-card-${a.slug}`}
       className="group block overflow-hidden rounded-2xl border border-sage/30 bg-white shadow-sm transition-shadow hover:shadow-md">
       <div className="aspect-[16/10] overflow-hidden bg-cream">
-        <img src={a.image} alt={a.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+        <MediaImg src={a.image} alt={a.title} loading="lazy" width="480" height="300" sizes="(max-width: 768px) 100vw, 33vw" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
       </div>
       <div className="p-4">
         <p className="text-[11px] font-700 uppercase tracking-widest text-amber">{a.category}</p>
-        <h3 className="mt-1.5 font-serif text-lg leading-snug text-charcoal">{a.title}</h3>
+        <TitleTag className="mt-1.5 font-serif text-lg leading-snug text-charcoal">{a.title}</TitleTag>
         <p className="mt-1 line-clamp-2 text-sm text-charcoal/60">{a.summary}</p>
       </div>
     </LangLink>

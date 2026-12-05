@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import api from "@/lib/api";
+import { MediaImg } from "@/lib/media";
 import { Container, Section, SectionHeading, GridSkeleton, PageLoader, useSEO } from "@/components/common";
 import { siteOrigin } from "@/lib/siteOrigin";
 import { ArticleCard } from "@/components/cards";
@@ -16,7 +17,7 @@ export function Articles() {
 
   return (
     <Section><Container>
-      <SectionHeading eyebrow="Learn" title="Articles & Guides" sub="Nutrition, wellness and healthy eating — written by the AaharNest Editorial Team." />
+      <SectionHeading as="h1" eyebrow="Learn" title="Articles & Guides" sub="Nutrition, wellness and healthy eating — written by the AaharNest Editorial Team." />
       {cats.length > 0 && (
         <div className="mb-8 flex flex-wrap gap-2">
           <button onClick={() => setCat("")} className={`rounded-full px-4 py-2 text-sm font-600 ${!cat ? "bg-forest text-cream" : "bg-white ring-1 ring-sage/40"}`}>All</button>
@@ -51,7 +52,7 @@ export function ArticleDetail() {
       <p className="text-xs font-700 uppercase tracking-widest text-amber">{a.category}</p>
       <h1 className="mt-2 font-serif text-4xl text-charcoal">{a.title}</h1>
       <p className="mt-2 text-sm text-charcoal/55">{a.author} · {a.date} · {a.minutes} min read</p>
-      <img src={a.image} alt={a.title} className="mt-6 aspect-[16/9] w-full rounded-3xl object-cover" />
+      <MediaImg src={a.image} alt={a.title} width="800" height="450" sizes="(max-width: 768px) 100vw, 768px" className="mt-6 aspect-[16/9] w-full rounded-3xl object-cover" />
       <div className="prose mt-8 max-w-none">
         {(a.sections || []).map((b, i) => {
           if (b.type === "h") return <h2 key={i} className="mt-8 font-serif text-2xl text-forest">{b.text}</h2>;
