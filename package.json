@@ -1,0 +1,18 @@
+{
+  "name": "aaharnest",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "install:frontend": "yarn --cwd frontend install --frozen-lockfile",
+    "build:frontend": "yarn --cwd frontend build",
+    "build": "yarn --cwd frontend install --frozen-lockfile && yarn --cwd frontend build",
+    "lint": "node --check server.js && node --check server/catalog-logic.js",
+    "test": "node --test server/catalog-logic.test.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0"
+  }
+}

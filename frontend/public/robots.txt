@@ -1,12 +1,2 @@
 User-agent: *
-Allow: /
-Disallow: /studio
-Disallow: /*/admin
-Disallow: /*/account
-Disallow: /*/checkout
-Disallow: /*/cart
-Disallow: /api/
-Allow: /api/sitemap.xml
-Allow: /api/merchant/feed.xml
-Allow: /api/files/
-Sitemap: https://aaharnest.com/api/sitemap.xml
+Disallow: /

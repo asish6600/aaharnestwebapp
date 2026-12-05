@@ -115,3 +115,18 @@ frontend/node_modules/.cache/default-development/5.pack
 frontend/node_modules/.cache/default-development/8.pack
 AaharNest-Full-Source.zip
 AaharNest-Source-Code.zip
+
+# Local agent, editor, build, and secret/credential exclusions
+.aistudio/
+.antigravity/
+.vscode/
+.env.local
+.env.*.local
+build/
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*service-account*.json
+Thumbs.db
