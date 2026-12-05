@@ -101,6 +101,7 @@ const INDEX_SPECS = Object.freeze([
   { col: "orders", key: { status: 1, payment_expires_at: 1 }, opts: {} },
   { col: "addresses", key: { user_id: 1 }, opts: {} },
   { col: "webhook_events", key: { at: 1 }, opts: {} },
+  { col: "webhook_events", key: { id: 1 }, opts: { unique: true, sparse: true } },
 
   // Loyalty & mobile claims (loyalty.py, mobile_verify.py)
   { col: "coin_ledger", key: { idem: 1 }, opts: { unique: true } },

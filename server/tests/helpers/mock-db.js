@@ -46,6 +46,15 @@ function matchValue(vals, cond) {
           if (!vals.some((v) => v != null && v <= arg)) return false;
         } else if (op === "$type") {
           if (arg === "number" && !vals.some((v) => typeof v === "number")) return false;
+        } else if (op === "$exists") {
+          const exists = vals.length > 0;
+          if (Boolean(arg) !== exists) return false;
+        } else if (op === "$regex") {
+          const flags = cond.$options || "";
+          const re = arg instanceof RegExp ? arg : new RegExp(String(arg), flags);
+          if (!vals.some((v) => re.test(String(v || "")))) return false;
+        } else if (op === "$options") {
+          continue;
         }
       }
       return true;
@@ -73,11 +82,38 @@ function matches(doc, filter = {}) {
   return true;
 }
 
+function setNested(obj, pathStr, val) {
+  const parts = String(pathStr).split(".");
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!cur[parts[i]] || typeof cur[parts[i]] !== "object") cur[parts[i]] = {};
+    cur = cur[parts[i]];
+  }
+  cur[parts[parts.length - 1]] = val;
+}
+
+function unsetNested(obj, pathStr) {
+  const parts = String(pathStr).split(".");
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!cur || typeof cur !== "object") return;
+    cur = cur[parts[i]];
+  }
+  if (cur && typeof cur === "object") delete cur[parts[parts.length - 1]];
+}
+
 function applyUpdate(doc, update, isInsert = false) {
   const out = structuredClone(doc);
   if (update.$set) {
     for (const [k, v] of Object.entries(update.$set)) {
-      out[k] = structuredClone(v);
+      if (k.includes(".")) setNested(out, k, structuredClone(v));
+      else out[k] = structuredClone(v);
+    }
+  }
+  if (update.$unset) {
+    for (const k of Object.keys(update.$unset)) {
+      if (k.includes(".")) unsetNested(out, k);
+      else delete out[k];
     }
   }
   if (update.$setOnInsert && isInsert) {
@@ -93,7 +129,14 @@ function applyUpdate(doc, update, isInsert = false) {
   if (update.$push) {
     for (const [k, v] of Object.entries(update.$push)) {
       if (!Array.isArray(out[k])) out[k] = [];
-      out[k].push(structuredClone(v));
+      if (v && typeof v === "object" && Array.isArray(v.$each)) {
+        for (const item of v.$each) out[k].push(structuredClone(item));
+        if (typeof v.$slice === "number" && v.$slice < 0) {
+          out[k] = out[k].slice(v.$slice);
+        }
+      } else {
+        out[k].push(structuredClone(v));
+      }
     }
   }
   return out;
@@ -128,6 +171,10 @@ class MockCursor {
     this._sort = spec;
     return this;
   }
+  skip(n) {
+    this._skip = Number(n || 0);
+    return this;
+  }
   limit(n) {
     this._limit = n;
     return this;
@@ -149,6 +196,7 @@ class MockCursor {
         return 0;
       });
     }
+    if (this._skip) arr = arr.slice(this._skip);
     if (this._limit != null) arr = arr.slice(0, this._limit);
     return arr.map((d) => projectDoc(d, this._projection));
   }
@@ -238,6 +286,17 @@ class MockCollection {
       }
     }
     return { matchedCount: modified, modifiedCount: modified };
+  }
+
+  async findOneAndUpdate(filter, update, opts = {}) {
+    const idx = this.docs.findIndex((d) => matches(d, filter));
+    if (idx === -1) return null;
+    const before = structuredClone(this.docs[idx]);
+    const updated = applyUpdate(before, update, false);
+    this._checkUnique(updated, idx);
+    this.docs[idx] = updated;
+    const ret = opts.returnDocument === "after" ? updated : before;
+    return projectDoc(ret, opts.projection);
   }
 
   async deleteOne(filter) {

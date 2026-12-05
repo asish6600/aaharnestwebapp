@@ -7,6 +7,8 @@ const { createEmailService } = require("../services/email-service");
 const { createSmsService } = require("../services/sms-service");
 const { createLoyaltyService } = require("../services/loyalty-service");
 const { createSearchService } = require("../services/search-service");
+const { createRazorpayService } = require("../services/razorpay-service");
+const { createInvoiceService } = require("../services/invoice-service");
 const { createCheckoutService } = require("../services/checkout-service");
 const { createCatalogRepo } = require("../repositories/catalog-repo");
 const { createCartRepo } = require("../repositories/cart-repo");
@@ -21,8 +23,20 @@ const { createCheckoutRouter } = require("./checkout");
 const { createAccountRouter } = require("./account");
 const { createReviewsRouter } = require("./reviews");
 const { createSupportRouter } = require("./support");
+const { createStudioSecurity } = require("../security/studio-auth");
+const { createStudioAuthRouter } = require("./studio-auth");
+const { createStudioCatalogRouter } = require("./studio-catalog");
+const { createStudioOrdersRouter } = require("./studio-orders");
+const { createStudioCareRouter } = require("./studio-care");
 
-function createApiRouter({ config, getDbState, emailTransport = null, smsTransport = null, rateLimiter = null }) {
+function createApiRouter({
+  config,
+  getDbState,
+  emailTransport = null,
+  smsTransport = null,
+  razorpayTransport = null,
+  rateLimiter = null,
+}) {
   const router = express.Router();
   const limiter = rateLimiter || createRateLimiterStore();
 
@@ -67,12 +81,16 @@ function createApiRouter({ config, getDbState, emailTransport = null, smsTranspo
     const cartRepo = createCartRepo({ db });
     const userRepo = createUserRepo({ db });
     const reviewRepo = createReviewRepo({ db });
-    const supportRepo = createSupportRepo({ db, config });
+    const supportRepo = createSupportRepo({ db, config, emailService });
+    const razorpayService = createRazorpayService({ config, transport: razorpayTransport });
+    const invoiceService = createInvoiceService({ db, config });
     const checkoutService = createCheckoutService({
       client,
       db,
       loyaltyService,
       supportsTransactions: () => Boolean(getDbState()?.supportsTransactions),
+      razorpayService,
+      emailService,
     });
 
     const r = express.Router();
@@ -91,7 +109,18 @@ function createApiRouter({ config, getDbState, emailTransport = null, smsTranspo
     );
     r.use("/", createCatalogRouter({ db, catalogRepo, searchService, authMiddleware }));
     r.use("/cart", createCartRouter({ config, cartRepo, authMiddleware, rateLimiter: limiter }));
-    r.use("/", createCheckoutRouter({ db, config, checkoutService, authMiddleware, rateLimiter: limiter }));
+    r.use(
+      "/",
+      createCheckoutRouter({
+        db,
+        config,
+        checkoutService,
+        razorpayService,
+        invoiceService,
+        authMiddleware,
+        rateLimiter: limiter,
+      })
+    );
     r.use(
       "/",
       createAccountRouter({
@@ -108,15 +137,32 @@ function createApiRouter({ config, getDbState, emailTransport = null, smsTranspo
     r.use("/", createReviewsRouter({ reviewRepo, authMiddleware }));
     r.use("/", createSupportRouter({ config, userRepo, supportRepo, authMiddleware, rateLimiter: limiter }));
 
-    // Phase 3 / Phase 4 reserved route placeholders (never fake success)
-    r.all("/studio/auth/me", (_req, res) => {
-      res.status(401).json({ detail: "Not signed in to Admin Studio." });
-    });
+    const studioSec = createStudioSecurity({ db, config, client });
+    const supportsTx = () => Boolean(getDbState()?.supportsTransactions);
+    r.use("/", createStudioAuthRouter({ db, config, studioSec, rateLimiter: limiter, razorpayService }));
+    r.use("/", createStudioCatalogRouter({ db, config, studioSec }));
+    r.use(
+      "/",
+      createStudioOrdersRouter({
+        client,
+        db,
+        config,
+        studioSec,
+        loyaltyService,
+        razorpayService,
+        emailService,
+        invoiceService,
+        supportsTransactions: supportsTx,
+      })
+    );
+    r.use("/", createStudioCareRouter({ db, studioSec, emailService }));
+
+    // Unimplemented advanced growth/legacy studio endpoints fail closed with 501 JSON
     r.all("/studio/{*path}", (_req, res) => {
-      res.status(501).json({ detail: "Admin Studio endpoints are scheduled for Phase 4." });
+      res.status(501).json({ detail: "This Admin Studio extension endpoint is not enabled." });
     });
     r.all("/admin/{*path}", (_req, res) => {
-      res.status(501).json({ detail: "Admin endpoints are scheduled for Phase 4." });
+      res.status(501).json({ detail: "This Admin endpoint is not enabled." });
     });
 
     return r;

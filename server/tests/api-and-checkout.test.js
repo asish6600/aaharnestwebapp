@@ -267,9 +267,9 @@ test("Cart, checkout atomicity, coin redemption, idempotency, address validation
     assert.equal(ordDup.status, 200);
     assert.equal(ordDup.data.order.order_number, ord1.data.order.order_number);
 
-    // Unavailable endpoints return explicit 501 / 404 JSON (never HTML or fake 200)
+    // Tax invoice generation refuses unverified GSTIN/FSSAI config (412) and unknown routes return 404 JSON
     const inv = await c.req("GET", `/api/orders/${ord1.data.order.order_number}/invoice`);
-    assert.equal(inv.status, 501);
+    assert.equal(inv.status, 412);
     const unk = await c.req("GET", "/api/sitemap.xml");
     assert.equal(unk.status, 404);
     assert.match(unk.ct, /application\/json/);

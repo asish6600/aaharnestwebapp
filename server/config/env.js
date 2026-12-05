@@ -79,7 +79,16 @@ function loadConfig(env = process.env) {
     corsOrigins: parseCorsOrigins(env.CORS_ORIGINS),
     otpSecret: cleanStr(env.OTP_SECRET, ""),
     studioSecretKey: cleanStr(env.STUDIO_SECRET_KEY, ""),
+    webhookCronSecret: cleanStr(env.WEBHOOK_CRON_SECRET, ""),
+    appUrl: cleanStr(env.APP_URL, ""),
     googleMapsBrowserKey: cleanStr(env.GOOGLE_MAPS_BROWSER_KEY, ""),
+    tax: {
+      legalName: cleanStr(env.LEGAL_ENTITY_NAME, ""),
+      gstin: cleanStr(env.GSTIN, ""),
+      fssaiLicense: cleanStr(env.FSSAI_LICENSE, ""),
+      packerAddress: cleanStr(env.PACKER_ADDRESS, ""),
+      sellerState: cleanStr(env.SELLER_STATE, "Odisha"),
+    },
     email: {
       provider: cleanStr(env.EMAIL_PROVIDER, "resend").toLowerCase(),
       resendApiKey: cleanStr(env.RESEND_API_KEY, ""),
@@ -87,6 +96,11 @@ function loadConfig(env = process.env) {
       fromAddress: cleanStr(env.EMAIL_FROM_ADDRESS, ""),
       fromName: cleanStr(env.EMAIL_FROM_NAME, "AaharNest"),
       replyTo: cleanStr(env.EMAIL_REPLY_TO, ""),
+      supportTicketEmail: cleanStr(env.SUPPORT_TICKET_EMAIL, ""),
+      invoiceAdminEmails: cleanStr(env.INVOICE_ADMIN_EMAILS, "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
       timeoutMs: cleanInt(env.EMAIL_TIMEOUT_SECONDS, 30, { min: 1, max: 120, name: "EMAIL_TIMEOUT_SECONDS" }) * 1000,
       maxAttempts: cleanInt(env.EMAIL_MAX_ATTEMPTS, 3, { min: 1, max: 10, name: "EMAIL_MAX_ATTEMPTS" }),
     },
@@ -105,6 +119,16 @@ function loadConfig(env = process.env) {
       idleMinutes: cleanInt(env.SESSION_IDLE_MINUTES, 1440, { min: 5, max: 43200, name: "SESSION_IDLE_MINUTES" }),
       absoluteDays: cleanInt(env.SESSION_ABSOLUTE_DAYS, 14, { min: 1, max: 90, name: "SESSION_ABSOLUTE_DAYS" }),
     },
+    studio: {
+      idleMinutes: cleanInt(env.STUDIO_IDLE_MINUTES, 30, { min: 5, max: 1440, name: "STUDIO_IDLE_MINUTES" }),
+      absoluteHours: cleanInt(env.STUDIO_ABSOLUTE_HOURS, 12, { min: 1, max: 168, name: "STUDIO_ABSOLUTE_HOURS" }),
+      refundDualApprovalThreshold: cleanInt(env.REFUND_DUAL_APPROVAL_THRESHOLD, 0, {
+        min: 0,
+        max: 10000000,
+        name: "REFUND_DUAL_APPROVAL_THRESHOLD",
+      }),
+    },
+    storageLocalRoot: cleanStr(env.STORAGE_LOCAL_ROOT, path.join(ROOT_DIR, "server", "storage")),
   };
 }
 

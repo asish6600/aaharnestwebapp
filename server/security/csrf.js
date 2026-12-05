@@ -62,11 +62,21 @@ function timingSafeMatch(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+const CSRF_EXEMPT_PATHS = new Set([
+  "/studio/webhooks/razorpay",
+  "/webhooks/razorpay",
+]);
+
 /**
- * Enforced double-submit CSRF validation for state-changing requests.
+ * Enforced double-submit CSRF validation for state-changing browser requests.
+ * Signed webhook and Bearer-token cron endpoints enforce cryptographic auth instead.
  */
 function verifyCsrf(req, res, next) {
   if (SAFE_METHODS.has(req.method)) return next();
+  const reqPath = String(req.path || "");
+  if (CSRF_EXEMPT_PATHS.has(reqPath) || reqPath.startsWith("/cron/")) {
+    return next();
+  }
   const headerToken = req.get("X-CSRF-Token");
   const cookieToken = req.cookies?.[CSRF_COOKIE];
   if (!timingSafeMatch(headerToken, cookieToken)) {
@@ -80,6 +90,7 @@ module.exports = {
   SESSION_COOKIE,
   GUEST_COOKIE,
   LEGACY_GUEST_COOKIE,
+  isHttpsRequest,
   cookieOptions,
   ensureCsrfCookie,
   setAuthCookies,

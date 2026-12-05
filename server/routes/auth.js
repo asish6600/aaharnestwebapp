@@ -158,11 +158,22 @@ function createAuthRouter({
 
         const ok = await verifyOtpHash(rec.otp_hash, code);
         if (!ok) {
-          await db.collection("auth_otps").updateOne({ _id: rec._id }, { $inc: { attempts: 1 } });
+          await db.collection("auth_otps").findOneAndUpdate(
+            { _id: rec._id, consumed: { $ne: true } },
+            { $inc: { attempts: 1 } }
+          );
           return res.status(400).json({ detail: "That code didn't match. Please check and try again." });
         }
 
-        // Single-use OTP consumption
+        // Single-use atomic OTP consumption across concurrent requests
+        const claimedOtp = await db.collection("auth_otps").findOneAndUpdate(
+          { _id: rec._id, consumed: { $ne: true } },
+          { $set: { consumed: true, consumed_at: new Date().toISOString() } },
+          { returnDocument: "after" }
+        );
+        if (!claimedOtp) {
+          return res.status(400).json({ detail: "This code has already been used. Please request a new one." });
+        }
         await db.collection("auth_otps").deleteMany({ email });
 
         let user = await userRepo.findByEmail(email);
@@ -309,10 +320,21 @@ function createAuthRouter({
           return res.status(429).json({ detail: "Too many attempts. Please request a new code." });
         }
         if (!(await verifyOtpHash(rec.otp_hash, code))) {
-          await db.collection("auth_otps").updateOne({ _id: rec._id }, { $inc: { attempts: 1 } });
+          await db.collection("auth_otps").findOneAndUpdate(
+            { _id: rec._id, consumed: { $ne: true } },
+            { $inc: { attempts: 1 } }
+          );
           return res.status(400).json({ detail: "That reset code is invalid or has expired." });
         }
 
+        const claimedReset = await db.collection("auth_otps").findOneAndUpdate(
+          { _id: rec._id, consumed: { $ne: true } },
+          { $set: { consumed: true, consumed_at: new Date().toISOString() } },
+          { returnDocument: "after" }
+        );
+        if (!claimedReset) {
+          return res.status(400).json({ detail: "That reset code is invalid or has expired." });
+        }
         await db.collection("auth_otps").deleteMany({ email });
         const user = await userRepo.findByEmail(email);
         if (user) {

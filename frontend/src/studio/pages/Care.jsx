@@ -125,25 +125,21 @@ export function Support() {
 }
 
 export function Chatbot() {
-  const qc = useQueryClient();
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(null);
-  const [summary, setSummary] = useState("");
   const dq = useDebounced(q);
   const { data, isLoading, error } = useQuery({ queryKey: ["studio", "chats", dq, page], placeholderData: keepPreviousData, queryFn: () => sapi.get("/studio/chats", { params: { q: dq || undefined, page, page_size: PAGE } }).then((r) => r.data) });
   const { data: chat } = useQuery({ queryKey: ["studio", "chat", open], enabled: !!open, queryFn: () => sapi.get(`/studio/chats/${open}`).then((r) => r.data) });
-  const escalate = async () => {
-    try { const { data: d } = await sapi.post(`/studio/chats/${open}/escalate`, { summary, intent: "OTHER" }); toast.success(`Escalated as ${d.ticket_number}`); setSummary(""); qc.invalidateQueries({ queryKey: ["studio", "chat", open] }); }
-    catch (e) { toast.error(apiError(e)); }
-  };
+  const stats = data?.stats || { chats: 0, tickets_from_ai: 0, escalated: 0 };
+  const guardrails = data?.guardrails || [];
   return (
     <>
-      <PageHeader overline="Customer care" title="AI Chatbot Management" desc="Review AI assistant conversations and hand any of them to a human." />
+      <PageHeader overline="Customer care" title="AI Chatbot Management" desc="Review AI assistant conversations and server-enforced support guardrails." />
       {data && <div className="mb-5 grid gap-4 sm:grid-cols-3">
-        {[["Conversations", data.stats.chats], ["Tickets filed by AI", data.stats.tickets_from_ai], ["Escalated", data.stats.escalated]].map(([l, v]) => <div key={l} className="st-card p-4"><div className="st-overline">{l}</div><div className="st-serif mt-1 text-[26px] font-semibold">{v}</div></div>)}
+        {[["Conversations", stats.chats ?? 0], ["Tickets filed by AI", stats.tickets_from_ai ?? 0], ["Escalated", stats.escalated ?? 0]].map(([l, v]) => <div key={l} className="st-card p-4"><div className="st-overline">{l}</div><div className="st-serif mt-1 text-[26px] font-semibold">{v}</div></div>)}
       </div>}
-      {data && <Panel className="mb-5 p-4" testid="ai-guardrails"><div className="st-overline mb-2">Guardrails (enforced on the server)</div><ul className="list-disc space-y-1 pl-5 text-[13px] text-[#36493E]">{data.guardrails.map((g) => <li key={g}>{g}</li>)}</ul></Panel>}
+      {guardrails.length > 0 && <Panel className="mb-5 p-4" testid="ai-guardrails"><div className="st-overline mb-2">Guardrails (enforced on the server)</div><ul className="list-disc space-y-1 pl-5 text-[13px] text-[#36493E]">{guardrails.map((g) => <li key={g}>{g}</li>)}</ul></Panel>}
       <Panel>
         <Toolbar><SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Customer name or email" testid="chats-search-input" /></Toolbar>
         <DataTable onRowClick={(c) => setOpen(c.id)} loading={isLoading} error={error && apiError(error)} rows={data?.items} empty="No conversations yet" testid="chats-table" columns={[
@@ -159,11 +155,12 @@ export function Chatbot() {
         <SheetContent className="studio-root w-full overflow-y-auto sm:max-w-xl" data-testid="chat-detail-sheet">
           <SheetHeader><SheetTitle className="st-serif">Conversation</SheetTitle></SheetHeader>
           {chat && <div className="mt-4 space-y-3 text-[13px]">
-            {chat.tickets.length > 0 && <div>Tickets: {chat.tickets.map((t) => <span key={t.ticket_number} className="st-mono mr-2">{t.ticket_number} ({t.status})</span>)}</div>}
-            <div className="space-y-2">{chat.messages.map((m, i) => <div key={i} className={`max-w-[85%] rounded-xl px-3 py-2 ${m.role === "user" ? "ml-auto bg-[#1B4D3E] text-white" : "bg-[#EDF2EE]"}`}>{m.text}</div>)}</div>
-            <div className="st-card p-3"><div className="st-overline mb-2">Escalate to human support</div>
-              <Textarea rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Why does this need a person?" data-testid="chat-escalate-summary" />
-              <Button className={`mt-2 ${btnPrimary}`} disabled={summary.length < 5} onClick={escalate} data-testid="chat-escalate-submit">Create escalated ticket</Button></div>
+            {(chat.tickets || []).length > 0 && <div>Tickets: {(chat.tickets || []).map((t) => <span key={t.ticket_number} className="st-mono mr-2">{t.ticket_number} ({t.status})</span>)}</div>}
+            <div className="space-y-2">{(chat.messages || []).map((m, i) => <div key={i} className={`max-w-[85%] rounded-xl px-3 py-2 ${m.role === "user" ? "ml-auto bg-[#1B4D3E] text-white" : "bg-[#EDF2EE]"}`}>{m.text}</div>)}</div>
+            <div className="st-card border-[#FDE68A] bg-[#FFFBEB] p-3 text-[12.5px] text-[#78350F]" data-testid="chat-escalate-disabled">
+              <div className="st-overline mb-1">Escalate to human support (coming soon)</div>
+              Direct escalation from chat transcript history is disabled while AI chatbot integration is offline. Use Customer Support to manage tickets.
+            </div>
           </div>}
         </SheetContent>
       </Sheet>

@@ -166,6 +166,155 @@ function createLoyaltyService({ db }) {
     };
   }
 
+  async function creditWallet(userId, coins, session) {
+    if (!coins) return;
+    await db.collection("coin_wallets").updateOne(
+      { user_id: userId },
+      { $inc: { balance: Number(coins) }, $setOnInsert: { user_id: userId } },
+      { upsert: true, session }
+    );
+  }
+
+  /**
+   * Reverse pending coin accrual and restore redeemed coins inside a transaction
+   * when an order is cancelled or unpaid-released.
+   */
+  async function onOrderCancelledInSession(order, { reason = "Order cancelled", actor = "system" } = {}, session) {
+    if (!order || !order.order_number || !order.user_id) return;
+    const now = new Date().toISOString();
+    await db.collection("coin_ledger").updateMany(
+      { order_number: order.order_number, type: "EARN_PENDING", status: "PENDING" },
+      { $set: { status: "CANCELLED", cancelled_at: now, cancel_reason: reason } },
+      { session }
+    );
+
+    const redeemed = Number(order.coins_redeemed || 0);
+    if (redeemed > 0) {
+      const inserted = await recordEntry(
+        {
+          userId: order.user_id,
+          type: "REDEEM_REFUND",
+          coins: redeemed,
+          idem: `redeem_refund:${order.order_number}`,
+          orderNumber: order.order_number,
+          reason,
+          actor,
+        },
+        session
+      );
+      if (inserted) {
+        await creditWallet(order.user_id, redeemed, session);
+      }
+    }
+  }
+
+  /**
+   * Release pending earned coins to customer wallet when order reaches DELIVERED.
+   */
+  async function onOrderDeliveredInSession(order, { actor = "system" } = {}, session) {
+    if (!order || !order.order_number || !order.user_id) return 0;
+    const pendingRows = await db
+      .collection("coin_ledger")
+      .find({ order_number: order.order_number, type: "EARN_PENDING", status: "PENDING" }, { session })
+      .toArray();
+    const reductions = await db
+      .collection("coin_ledger")
+      .find({ order_number: order.order_number, type: "EARN_PENDING_REDUCTION", status: "ACTIVE" }, { session })
+      .toArray();
+    const pendingSum = pendingRows.reduce((s, r) => s + Number(r.coins || 0), 0);
+    const reductionSum = reductions.reduce((s, r) => s + Number(r.coins || 0), 0);
+    const netCredit = Math.max(0, pendingSum + reductionSum);
+    const now = new Date().toISOString();
+
+    if (pendingRows.length) {
+      await db.collection("coin_ledger").updateMany(
+        { order_number: order.order_number, type: "EARN_PENDING", status: "PENDING" },
+        { $set: { status: "POSTED", posted_at: now } },
+        { session }
+      );
+    }
+    if (reductions.length) {
+      await db.collection("coin_ledger").updateMany(
+        { order_number: order.order_number, type: "EARN_PENDING_REDUCTION", status: "ACTIVE" },
+        { $set: { status: "APPLIED", applied_at: now } },
+        { session }
+      );
+    }
+    if (netCredit > 0) {
+      const inserted = await recordEntry(
+        {
+          userId: order.user_id,
+          type: "EARN_CREDIT",
+          coins: netCredit,
+          idem: `earn_credit:${order.order_number}`,
+          orderNumber: order.order_number,
+          reason: "Order delivered",
+          actor,
+        },
+        session
+      );
+      if (inserted) {
+        await creditWallet(order.user_id, netCredit, session);
+      }
+    }
+    return netCredit;
+  }
+
+  async function recordRefundReductionInSession(order, refundAmount, refundNumber, actor = "system", session) {
+    if (!order || !order.order_number || !order.user_id) return;
+    const grand = Number(order.grand_total || 0);
+    if (grand <= 0 || refundAmount <= 0) return;
+    const ratio = Math.min(1, Number(refundAmount) / grand);
+    const pendingRows = await db
+      .collection("coin_ledger")
+      .find({ order_number: order.order_number, type: "EARN_PENDING", status: "PENDING" }, { session })
+      .toArray();
+    const totalPending = pendingRows.reduce((s, r) => s + Number(r.coins || 0), 0);
+    const reduceBy = Math.round(totalPending * ratio);
+    if (reduceBy > 0) {
+      await recordEntry(
+        {
+          userId: order.user_id,
+          type: "EARN_PENDING_REDUCTION",
+          coins: -reduceBy,
+          status: "ACTIVE",
+          idem: `refund_reduce:${refundNumber}`,
+          orderNumber: order.order_number,
+          reason: `Refund ${refundNumber}`,
+          actor,
+        },
+        session
+      );
+    }
+  }
+
+  async function adjustCoins(userId, coins, reason, actor = "studio", session) {
+    const n = Math.trunc(Number(coins || 0));
+    if (!n) return null;
+    if (n < 0) {
+      const res = await db.collection("coin_wallets").updateOne(
+        { user_id: userId, balance: { $gte: -n } },
+        { $inc: { balance: n } },
+        { session }
+      );
+      if (!res.modifiedCount) return false;
+    } else {
+      await creditWallet(userId, n, session);
+    }
+    await recordEntry(
+      {
+        userId,
+        type: "ADJUSTMENT",
+        coins: n,
+        idem: `adj:${crypto.randomUUID()}`,
+        reason,
+        actor,
+      },
+      session
+    );
+    return true;
+  }
+
   return {
     getConfig,
     earnFor,
@@ -173,6 +322,10 @@ function createLoyaltyService({ db }) {
     quote,
     redeemInSession,
     recordPendingInSession,
+    onOrderCancelledInSession,
+    onOrderDeliveredInSession,
+    recordRefundReductionInSession,
+    adjustCoins,
     wallet,
   };
 }

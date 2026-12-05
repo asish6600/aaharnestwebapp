@@ -228,6 +228,29 @@ const pageviewSchema = z.object({
   lang: z.string().trim().max(16).optional().nullable(),
 });
 
+const orderRefSchema = z.object({
+  order_number: z.string().trim().min(4).max(40),
+});
+
+const orderCancelSchema = z.object({
+  reason: z.string().trim().max(300).optional().default("Cancelled by customer before packing"),
+});
+
+const razorpayVerifySchema = z.object({
+  order_number: z.string().trim().min(4).max(40),
+  razorpay_order_id: z.string().trim().min(4).max(100),
+  razorpay_payment_id: z.string().trim().min(4).max(100),
+  razorpay_signature: z.string().trim().min(16).max(200),
+});
+
+const razorpayFailSchema = z.object({
+  order_number: z.string().trim().min(4).max(40),
+  reason: z.string().trim().max(300).optional().nullable(),
+  code: z.string().trim().max(80).optional().nullable(),
+  payment_id: z.string().trim().max(80).optional().nullable(),
+  dismissed: z.boolean().optional().default(false),
+});
+
 function parseBody(schema, body) {
   const res = schema.safeParse(body ?? {});
   if (!res.success) {
@@ -264,5 +287,9 @@ module.exports = {
   chatStartSchema,
   chatMessageSchema,
   pageviewSchema,
+  orderRefSchema,
+  orderCancelSchema,
+  razorpayVerifySchema,
+  razorpayFailSchema,
   parseBody,
 };

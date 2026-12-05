@@ -173,11 +173,30 @@ function OrderTimeline({ order }) {
 export function AccountOrders() {
   const [orders, setOrders] = useState(null);
   const [openOrder, setOpenOrder] = useState(null);
+  const [confirmCancel, setConfirmCancel] = useState(null);
+  const [cancelling, setCancelling] = useState(null);
   const isMobile = useIsMobile();
   useEffect(() => { api.get("/orders").then((r) => setOrders(r.data.orders)).catch(() => setOrders([])); }, []);
   const getInvoice = async (num) => {
     try { await downloadFile(`/orders/${num}/invoice`, `INV-${num}.pdf`); toast.success("Invoice downloaded"); }
     catch (e) { toast.error(apiError(e, "Could not download the invoice.")); }
+  };
+  const cancelOrder = async (num) => {
+    setCancelling(num);
+    try {
+      const { data } = await api.post(`/orders/${num}/cancel`, { reason: "Cancelled by customer before packing" });
+      setOrders((prev) => (prev || []).map((x) => (x.order_number === num ? data.order : x)));
+      setConfirmCancel(null);
+      toast.success(
+        data.refund
+          ? "Order cancelled. Refund request logged for processing."
+          : "Order cancelled."
+      );
+    } catch (e) {
+      toast.error(apiError(e, "Could not cancel this order."));
+    } finally {
+      setCancelling(null);
+    }
   };
   if (!orders) return <PageLoader />;
   if (orders.length === 0) return <EmptyState icon={Package} title="No orders yet." cta={<PrimaryBtn as={LangLink} to="/shop">Start Shopping</PrimaryBtn>} />;
@@ -185,6 +204,7 @@ export function AccountOrders() {
     <div className="space-y-4" data-testid="account-orders">
       {orders.map((o) => {
         const open = openOrder === o.order_number;
+        const canCancel = ["PENDING_PAYMENT", "PLACED", "CONFIRMED", "PROCESSING"].includes(o.status);
         return (
           <div key={o.order_number} className="rounded-2xl border border-sage/30 bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -192,6 +212,12 @@ export function AccountOrders() {
               <span className={`rounded-full px-3 py-1 text-xs font-700 ${statusMeta(o.status)[1]}`} data-testid={`order-status-${o.order_number}`}>{statusMeta(o.status)[0]}</span>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">{o.items.map((it) => <span key={it.slug} className="rounded-lg bg-cream px-2 py-1 text-xs text-charcoal/70">{it.name}{it.pack_size ? ` (${it.pack_size})` : ""} × {it.qty}</span>)}</div>
+            {o.shipment?.tracking_number && (
+              <p className="mt-2.5 text-xs text-charcoal/70" data-testid={`order-awb-${o.order_number}`}>
+                Courier: <b>{o.shipment.carrier || "Partner"}</b> · AWB <span className="font-mono">{o.shipment.tracking_number}</span>
+                {o.shipment.tracking_url && <> · <a href={o.shipment.tracking_url} target="_blank" rel="noreferrer" className="font-600 text-forest underline">Track parcel</a></>}
+              </p>
+            )}
             <div className="mt-3 flex items-center justify-between border-t border-sage/20 pt-3">
               <span className="text-sm text-charcoal/60" data-testid={`order-paymode-${o.order_number}`}>{o.payment_method === "razorpay" ? (o.payment_status === "PAID" ? "Paid online" : o.payment_status === "REFUNDED" || o.payment_status === "PARTIALLY_REFUNDED" ? "Online · refunded" : "Online · unpaid") : "COD"} · {o.eta}</span>
               <span className="font-700 text-forest">{inr(o.grand_total)}</span>
@@ -211,7 +237,23 @@ export function AccountOrders() {
                 <FileDown className="h-4 w-4" />Invoice
               </button>
               )}
+              {canCancel && confirmCancel !== o.order_number && (
+                <button type="button" onClick={() => setConfirmCancel(o.order_number)} data-testid={`order-cancel-btn-${o.order_number}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-destructive/40 px-4 py-2 text-sm font-600 text-destructive transition-colors hover:bg-destructive/5">
+                  Cancel order
+                </button>
+              )}
             </div>
+            {confirmCancel === o.order_number && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm" data-testid={`order-cancel-confirm-${o.order_number}`}>
+                <span className="text-charcoal/80">Cancel order {o.order_number}? Stock &amp; any coins used will be restored immediately.</span>
+                <div className="flex gap-2">
+                  <button type="button" disabled={cancelling === o.order_number} onClick={() => cancelOrder(o.order_number)} data-testid={`order-cancel-yes-${o.order_number}`}
+                    className="rounded-full bg-destructive px-4 py-1.5 text-xs font-700 text-white disabled:opacity-50">{cancelling === o.order_number ? "Cancelling…" : "Yes, cancel"}</button>
+                  <button type="button" onClick={() => setConfirmCancel(null)} className="rounded-full bg-white px-4 py-1.5 text-xs font-600 text-charcoal ring-1 ring-sage/40">Keep order</button>
+                </div>
+              </div>
+            )}
             {(open || isMobile) && <OrderTimeline order={o} />}
           </div>
         );

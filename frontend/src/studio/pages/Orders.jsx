@@ -174,6 +174,11 @@ const NEXT = {
   APPROVED: [["initiate", "Initiate refund", true, "refunds.manage"], ["reject", "Reject", false, "refunds.manage"]],
 };
 
+function refundMethodLabel(r) {
+  const m = r?.method || (r?.payment_method === "razorpay" && r?.razorpay_payment_id ? "RAZORPAY" : "MANUAL_PAYOUT");
+  return String(m).replace(/_/g, " ");
+}
+
 function RefundSheet({ id, onClose }) {
   const qc = useQueryClient();
   const { can, staff } = useStudio();
@@ -192,13 +197,19 @@ function RefundSheet({ id, onClose }) {
     } catch (e) { toast.error(apiError(e)); } finally { setBusy(false); }
   };
   let actions = r ? (NEXT[r.status] || []) : [];
-  if (r?.status === "PROCESSING") actions = r.method === "RAZORPAY" ? [["reconcile", "Reconcile with Razorpay", false, "refunds.manage"]] : [["record_payout", "Record payout reference", true, "refunds.manage"]];
+  if (r?.status === "INITIATING") {
+    actions = [["reconcile", "Reconcile with Razorpay", false, "refunds.manage"], ["initiate", "Retry initiation", true, "refunds.manage"]];
+  } else if (r?.status === "PROCESSING") {
+    actions = r.method === "RAZORPAY" || (r.payment_method === "razorpay" && r.razorpay_payment_id)
+      ? [["reconcile", "Reconcile with Razorpay", false, "refunds.manage"]]
+      : [["record_payout", "Record payout reference", true, "refunds.manage"]];
+  }
   return (
     <Sheet open={!!id} onOpenChange={(v) => !v && onClose()}>
       <SheetContent className="studio-root w-full overflow-y-auto sm:max-w-lg" data-testid="refund-detail-sheet">
         <SheetHeader><SheetTitle className="st-serif text-[22px]">Refund <span className="st-mono">{r?.refund_number}</span></SheetTitle></SheetHeader>
         {r && <div className="mt-4 space-y-4 text-[13.5px]">
-          <div className="flex flex-wrap gap-2"><Pill testid="refund-detail-status">{r.status}</Pill><Pill tone="neutral">{r.type}</Pill><Pill tone="neutral">{r.method.replace("_", " ")}</Pill></div>
+          <div className="flex flex-wrap gap-2"><Pill testid="refund-detail-status">{r.status}</Pill><Pill tone="neutral">{r.type}</Pill><Pill tone="neutral">{refundMethodLabel(r)}</Pill></div>
           <div className="st-card grid grid-cols-2 gap-3 p-4">
             <div><div className="st-overline">Amount</div><div className="st-serif text-[24px] font-semibold">{inr(r.amount)}</div></div>
             <div><div className="st-overline">Order</div><div className="st-mono">{r.order_number}</div></div>
@@ -214,7 +225,7 @@ function RefundSheet({ id, onClose }) {
           </div>
           {r.created_by === staff?.id && r.status === "VERIFIED" && <div className="text-[12px] text-[#B45309]">You created this request — a different authorised person must approve it.</div>}
           <div className="st-card p-4"><div className="st-overline mb-2">Timeline</div>
-            <ol className="space-y-2 text-[12.5px]">{r.history.map((h, i) => <li key={i}><div className="flex justify-between"><Pill>{h.status}</Pill><span className="text-[#6B7D72]">{when(h.at)}</span></div><div className="mt-0.5 text-[#4B5E53]">{h.by}{h.note ? ` — ${h.note}` : ""}</div></li>)}</ol>
+            <ol className="space-y-2 text-[12.5px]">{(r.history || []).map((h, i) => <li key={i}><div className="flex justify-between"><Pill>{h.status}</Pill><span className="text-[#6B7D72]">{when(h.at)}</span></div><div className="mt-0.5 text-[#4B5E53]">{h.by}{h.note ? ` — ${h.note}` : ""}</div></li>)}</ol>
           </div>
         </div>}
         <ConfirmDialog open={!!act} onOpenChange={(o) => !o && setAct(null)} title={act?.[1]} stepUp={act?.[2]} busy={busy} destructive={act?.[0] === "reject"}
@@ -249,14 +260,14 @@ export function Refunds() {
       <Panel>
         <Toolbar>
           <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Refund, order or ticket number" testid="refunds-search-input" />
-          <FilterPills value={status} onChange={(v) => { setStatus(v); setPage(1); }} counts={data?.counts} options={[["OPEN", "Open"], ["REQUESTED", "Requested"], ["VERIFIED", "Needs approval"], ["PROCESSING", "Processing"], ["COMPLETED", "Completed"], ["REJECTED", "Rejected"], ["", "All"]]} testid="refunds-status-filter" />
+          <FilterPills value={status} onChange={(v) => { setStatus(v); setPage(1); }} counts={data?.counts} options={[["OPEN", "Open"], ["REQUESTED", "Requested"], ["VERIFIED", "Needs approval"], ["INITIATING", "Initiating"], ["PROCESSING", "Processing"], ["COMPLETED", "Completed"], ["REJECTED", "Rejected"], ["", "All"]]} testid="refunds-status-filter" />
         </Toolbar>
         <DataTable onRowClick={(r) => setOpen(r.id)} loading={isLoading} error={error && apiError(error)} rows={data?.items} empty="No refund requests" testid="refunds-table" columns={[
           { key: "refund_number", label: "Refund", render: (r) => <span className="st-mono font-semibold">{r.refund_number}</span> },
           { key: "order_number", label: "Order", render: (r) => <span className="st-mono">{r.order_number}</span> },
           { key: "reason", label: "Reason", render: (r) => REASONS[r.reason] || r.reason },
           { key: "amount", label: "Amount", render: (r) => <b>{inr(r.amount)}</b> },
-          { key: "method", label: "Method", render: (r) => r.method.replace("_", " ") },
+          { key: "method", label: "Method", render: (r) => refundMethodLabel(r) },
           { key: "created_at", label: "Created", render: (r) => when(r.created_at) },
           { key: "status", label: "Status", render: (r) => <Pill>{r.status}</Pill> },
         ]} />

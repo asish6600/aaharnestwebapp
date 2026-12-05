@@ -14,7 +14,14 @@ function isStaticAssetPath(reqPath) {
   return STATIC_PREFIXES.some((p) => reqPath.startsWith(p)) || STATIC_EXT_RE.test(reqPath);
 }
 
-function createApp({ config, getDbState, emailTransport = null, smsTransport = null, rateLimiter = null }) {
+function createApp({
+  config,
+  getDbState,
+  emailTransport = null,
+  smsTransport = null,
+  razorpayTransport = null,
+  rateLimiter = null,
+}) {
   const app = express();
   const buildDir = path.join(ROOT_DIR, "frontend", "build");
 
@@ -44,10 +51,20 @@ function createApp({ config, getDbState, emailTransport = null, smsTransport = n
     );
   }
 
-  app.use(express.json({ limit: "2mb" }));
+  app.use(
+    express.json({
+      limit: "2mb",
+      verify(req, _res, buf) {
+        req.rawBody = buf;
+      },
+    })
+  );
   app.use(cookieParser());
 
-  app.use("/api", createApiRouter({ config, getDbState, emailTransport, smsTransport, rateLimiter }));
+  app.use(
+    "/api",
+    createApiRouter({ config, getDbState, emailTransport, smsTransport, razorpayTransport, rateLimiter })
+  );
 
   if (fs.existsSync(buildDir)) {
     app.use(

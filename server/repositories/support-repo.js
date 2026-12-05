@@ -38,7 +38,7 @@ function buildRuleReply(intent) {
   }
 }
 
-function createSupportRepo({ db, config }) {
+function createSupportRepo({ db, config, emailService = null }) {
   async function createSupportRequest(input) {
     if (input.website) return; // honeypot
     await db.collection("support_requests").insertOne({
@@ -51,6 +51,18 @@ function createSupportRepo({ db, config }) {
       status: "OPEN",
       created_at: new Date().toISOString(),
     });
+    if (emailService && input.email) {
+      const msg = emailService.supportTicketEmailHtml({
+        ticket_number: input.subject || "SUPPORT",
+        category: input.category,
+      });
+      await emailService.safeSendEmail({
+        to: input.email,
+        subject: `Support inquiry received: ${input.subject || "AaharNest Support"}`,
+        html: msg.html,
+        idempotencyKey: `supreq:${input.email}:${Date.now()}`,
+      });
+    }
   }
 
   async function startChat(input, user) {
@@ -138,7 +150,7 @@ function createSupportRepo({ db, config }) {
 
     if (TICKET_INTENTS.has(intent)) {
       ticketNumber = `TKT-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
-      await db.collection("support_tickets").insertOne({
+      const ticketDoc = {
         id: crypto.randomUUID(),
         ticket_number: ticketNumber,
         chat_id: chatId,
@@ -146,10 +158,21 @@ function createSupportRepo({ db, config }) {
         customer_name: chat.customer?.name || "Customer",
         category: intent,
         status: "OPEN",
+        priority: intent === "PAYMENT" ? "HIGH" : "NORMAL",
         summary: input.text.slice(0, 300),
         created_at: now,
         updated_at: now,
-      });
+      };
+      await db.collection("support_tickets").insertOne(ticketDoc);
+      if (emailService && ticketDoc.email) {
+        const msg = emailService.supportTicketEmailHtml(ticketDoc);
+        await emailService.safeSendEmail({
+          to: ticketDoc.email,
+          subject: msg.subject,
+          html: msg.html,
+          idempotencyKey: `tkt:${ticketNumber}`,
+        });
+      }
       reply = `${reply}\n\nSupport ticket ${ticketNumber} has been logged for our care team.`;
     }
 
