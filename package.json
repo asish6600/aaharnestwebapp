@@ -5,14 +5,24 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
+    "seed": "node server/scripts/seed.js",
     "install:frontend": "yarn --cwd frontend install --frozen-lockfile",
     "build:frontend": "yarn --cwd frontend build",
     "build": "yarn --cwd frontend install --frozen-lockfile && yarn --cwd frontend build",
-    "lint": "node --check server.js && node --check server/catalog-logic.js",
-    "test": "node --test server/catalog-logic.test.js"
+    "lint": "node --check server.js && node --check server/app.js && node --check server/db.js && node --check server/config/env.js && node --check server/catalog-logic.js && node --check server/routes/index.js",
+    "test": "node --test server/catalog-logic.test.js server/tests/security.test.js server/tests/api-and-checkout.test.js server/tests/mongo-live.test.js",
+    "test:unit": "node --test server/catalog-logic.test.js server/tests/security.test.js server/tests/api-and-checkout.test.js",
+    "test:db": "node --test server/tests/mongo-live.test.js"
   },
   "dependencies": {
+    "argon2": "^0.44.0",
     "cookie-parser": "^1.4.7",
-    "express": "^5.1.0"
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "mongodb": "^6.15.0",
+    "zod": "^3.24.4"
   }
 }

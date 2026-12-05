@@ -1,0 +1,89 @@
+const crypto = require("crypto");
+
+const CSRF_COOKIE = "an_csrf";
+const SESSION_COOKIE = "an_session";
+const GUEST_COOKIE = "an_cart";
+const LEGACY_GUEST_COOKIE = "an_guest";
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function isHttpsRequest(req) {
+  if (req.secure) return true;
+  const proto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  if (proto === "https") return true;
+  return String(req.headers.origin || "").startsWith("https://");
+}
+
+function cookieOptions(req, config, { httpOnly = true, maxAge = 14 * 86400 * 1000 } = {}) {
+  const secure = isHttpsRequest(req) || Boolean(config?.isProd);
+  const crossOrigin = Boolean(config?.corsOrigins?.length) && secure;
+  return {
+    httpOnly,
+    secure,
+    sameSite: crossOrigin ? "none" : "lax",
+    path: "/",
+    maxAge,
+  };
+}
+
+function ensureCsrfCookie(req, res, config) {
+  let token = req.cookies?.[CSRF_COOKIE];
+  if (!token || typeof token !== "string" || token.length < 16) {
+    token = crypto.randomBytes(24).toString("base64url");
+    res.cookie(
+      CSRF_COOKIE,
+      token,
+      cookieOptions(req, config, { httpOnly: false, maxAge: 60 * 86400 * 1000 })
+    );
+  }
+  return token;
+}
+
+function setAuthCookies(req, res, config, sessionToken) {
+  const days = config?.session?.absoluteDays || 14;
+  const maxAge = days * 86400 * 1000;
+  const csrf = crypto.randomBytes(24).toString("base64url");
+  res.cookie(SESSION_COOKIE, sessionToken, cookieOptions(req, config, { httpOnly: true, maxAge }));
+  res.cookie(CSRF_COOKIE, csrf, cookieOptions(req, config, { httpOnly: false, maxAge }));
+  return csrf;
+}
+
+function clearAuthCookies(req, res, config) {
+  const opts = cookieOptions(req, config, { httpOnly: true });
+  delete opts.maxAge;
+  res.clearCookie(SESSION_COOKIE, { path: "/", secure: opts.secure, sameSite: opts.sameSite });
+  res.clearCookie(CSRF_COOKIE, { path: "/", secure: opts.secure, sameSite: opts.sameSite });
+}
+
+function timingSafeMatch(a, b) {
+  if (!a || !b || typeof a !== "string" || typeof b !== "string") return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Enforced double-submit CSRF validation for state-changing requests.
+ */
+function verifyCsrf(req, res, next) {
+  if (SAFE_METHODS.has(req.method)) return next();
+  const headerToken = req.get("X-CSRF-Token");
+  const cookieToken = req.cookies?.[CSRF_COOKIE];
+  if (!timingSafeMatch(headerToken, cookieToken)) {
+    return res.status(403).json({ detail: "Invalid request token. Please refresh and try again." });
+  }
+  return next();
+}
+
+module.exports = {
+  CSRF_COOKIE,
+  SESSION_COOKIE,
+  GUEST_COOKIE,
+  LEGACY_GUEST_COOKIE,
+  cookieOptions,
+  ensureCsrfCookie,
+  setAuthCookies,
+  clearAuthCookies,
+  timingSafeMatch,
+  verifyCsrf,
+};

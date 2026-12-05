@@ -1,0 +1,87 @@
+const express = require("express");
+const cookieParser = require("cookie-parser");
+const helmet = require("helmet");
+const cors = require("cors");
+const path = require("path");
+const fs = require("fs");
+const { createApiRouter } = require("./routes");
+const { ROOT_DIR } = require("./config/env");
+
+function createApp({ config, getDbState, emailTransport = null, smsTransport = null, rateLimiter = null }) {
+  const app = express();
+  const buildDir = path.join(ROOT_DIR, "frontend", "build");
+
+  app.disable("x-powered-by");
+  app.set("trust proxy", config.trustedProxyHops);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: false, // Preserves GA4/GTM/Maps/Razorpay dynamic client tags
+      crossOriginEmbedderPolicy: false,
+      hsts: config.isProd ? { maxAge: 31536000, includeSubDomains: true } : false,
+    })
+  );
+
+  if (config.corsOrigins.length > 0) {
+    const allowSet = new Set(config.corsOrigins);
+    app.use(
+      cors({
+        origin(origin, cb) {
+          if (!origin || allowSet.has(origin)) return cb(null, true);
+          return cb(null, false);
+        },
+        credentials: true,
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allowedHeaders: ["Content-Type", "X-CSRF-Token", "X-Studio-CSRF", "Authorization", "X-Idempotency-Key"],
+      })
+    );
+  }
+
+  app.use(express.json({ limit: "2mb" }));
+  app.use(cookieParser());
+
+  app.use("/api", createApiRouter({ config, getDbState, emailTransport, smsTransport, rateLimiter }));
+
+  if (fs.existsSync(buildDir)) {
+    app.use(
+      express.static(buildDir, {
+        maxAge: "1d",
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-cache");
+          }
+        },
+      })
+    );
+
+    app.get("/{*path}", (req, res, next) => {
+      if (req.path.startsWith("/api/")) return next();
+      res.sendFile(path.join(buildDir, "index.html"));
+    });
+  } else {
+    app.get("/{*path}", (req, res, next) => {
+      if (req.path.startsWith("/api/")) return next();
+      res
+        .status(503)
+        .send("Frontend build not found. Run `yarn --cwd frontend build` to build the AaharNest storefront.");
+    });
+  }
+
+  app.use((err, _req, res, _next) => {
+    const status = Number(err?.statusCode) || (err?.type === "entity.parse.failed" ? 400 : 500);
+    if (status >= 500 && status !== 503) {
+      console.error("[AaharNest server error]", err?.message || err);
+    }
+    const detail =
+      status >= 500 && !(status === 503 && err?.detail)
+        ? "Internal server error"
+        : err?.detail || err?.message || "Request could not be completed.";
+    res.status(status).json({ detail });
+  });
+
+  return app;
+}
+
+module.exports = {
+  createApp,
+};
