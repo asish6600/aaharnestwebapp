@@ -1,0 +1,11 @@
+# /etc/cron.d/aaharnest-node — scheduled jobs for AaharNest Node.js runtime
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+CRON_TZ=Asia/Kolkata
+AAHARNEST_ENV=/home/aaharnest/app/.env
+AAHARNEST_API=http://127.0.0.1:3000
+
+# Every 5 min: release unpaid payment holds (when online payments are active)
+*/5 * * * *  aaharnest /home/aaharnest/app/deploy/cron/aaharnest-cron.sh payments-expire >> /var/log/aaharnest/cron.log 2>&1
+# Nightly database & upload backup at 02:15 IST
+15 2 * * *   aaharnest /home/aaharnest/app/deploy/backup/backup.sh                       >> /var/log/aaharnest/backup.log 2>&1

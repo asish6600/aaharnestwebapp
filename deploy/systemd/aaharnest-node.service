@@ -1,0 +1,28 @@
+[Unit]
+Description=AaharNest Storefront & Admin Studio (Node.js)
+After=network-online.target mongod.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aaharnest
+Group=aaharnest
+WorkingDirectory=/home/aaharnest/app
+Environment=NODE_ENV=production
+EnvironmentFile=/home/aaharnest/app/.env
+ExecStart=/usr/bin/node /home/aaharnest/app/server.js
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/aaharnest /home/aaharnest/app/server/storage /var/log/aaharnest
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

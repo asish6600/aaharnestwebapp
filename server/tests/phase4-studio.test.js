@@ -826,3 +826,94 @@ test("Stage 4 Studio Contracts, RBAC Escalation Guards, PII Masking & Secure Fil
     fs.rmSync(tempStorage, { recursive: true, force: true });
   }
 });
+
+test("Operational Security: Initial Super Admin CLI provisioning, password rotation, MFA unlock & audit integrity", async () => {
+  const state = await createMockState();
+  const {
+    provisionSuperAdmin,
+    unlockStaffAccount,
+    resetStaffMfa,
+  } = require("../scripts/provision-super-admin");
+
+  await assert.rejects(
+    () =>
+      provisionSuperAdmin({
+        db: state.db,
+        client: state.client,
+        config: { trustedProxyHops: 0 },
+        email: "boss@aaharnest.com",
+        name: "Founder",
+        password: "weak",
+      }),
+    /strength policy/
+  );
+
+  const prov = await provisionSuperAdmin({
+    db: state.db,
+    client: state.client,
+    config: { trustedProxyHops: 0 },
+    email: "boss@aaharnest.com",
+    name: "Asish Founder",
+  });
+  assert.equal(prov.staff.email, "boss@aaharnest.com");
+  assert.deepEqual(prov.staff.roles, ["super_admin"]);
+  assert.ok(prov.temporaryPassword);
+  const stored = await state.db.collection("staff").findOne({ email: "boss@aaharnest.com" });
+  assert.equal(stored.must_change_password, true);
+  assert.equal(stored.mfa_enabled, false);
+
+  await assert.rejects(
+    () =>
+      provisionSuperAdmin({
+        db: state.db,
+        client: state.client,
+        config: { trustedProxyHops: 0 },
+        email: "boss@aaharnest.com",
+        name: "Duplicate",
+      }),
+    /already exists/
+  );
+
+  const srv = await startStudioServer({ dbState: state });
+  try {
+    const cli = new StudioClient(srv.baseUrl);
+    await cli.req("GET", "/api/csrf");
+    const l1 = await cli.req("POST", "/api/studio/auth/login", {
+      body: { email: "boss@aaharnest.com", password: prov.temporaryPassword },
+    });
+    assert.equal(l1.status, 200);
+    assert.equal(l1.data.stage, "password_change");
+    const c1 = await cli.req("POST", "/api/studio/auth/password/change", {
+      body: { current_password: prov.temporaryPassword, new_password: "Founder!Strong#2026Z" },
+    });
+    assert.equal(c1.status, 200);
+    assert.equal(c1.data.stage, "mfa_setup");
+    const mfaSetup = await cli.req("POST", "/api/studio/auth/mfa/setup", { body: {} });
+    const mfaEnable = await cli.req("POST", "/api/studio/auth/mfa/enable", {
+      body: { code: computeTotp(mfaSetup.data.secret) },
+    });
+    assert.equal(mfaEnable.status, 200);
+    assert.equal(mfaEnable.data.stage, "full");
+
+    await state.db.collection("staff").updateOne(
+      { email: "boss@aaharnest.com" },
+      { $set: { failed_logins: 5, locked_until: new Date(Date.now() + 60000).toISOString() } }
+    );
+    await unlockStaffAccount({ db: state.db, client: state.client, config: { trustedProxyHops: 0 }, email: "boss@aaharnest.com" });
+    const unlocked = await state.db.collection("staff").findOne({ email: "boss@aaharnest.com" });
+    assert.equal(unlocked.failed_logins, 0);
+    assert.equal(unlocked.locked_until, null);
+
+    await resetStaffMfa({ db: state.db, client: state.client, config: { trustedProxyHops: 0 }, email: "boss@aaharnest.com" });
+    const afterReset = await state.db.collection("staff").findOne({ email: "boss@aaharnest.com" });
+    assert.equal(afterReset.mfa_enabled, false);
+
+    const { createStudioSecurity } = require("../security/studio-auth");
+    const sec = createStudioSecurity({ db: state.db, config: { trustedProxyHops: 0 }, client: state.client });
+    const verify = await sec.verifyAuditChain();
+    assert.equal(verify.intact, true);
+    assert.deepEqual(verify.broken_at, []);
+  } finally {
+    await srv.close();
+  }
+});

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { loadConfig } = require("../config/env");
 const { seedDatabase } = require("../migrations/seed");
 const { runSeed } = require("../scripts/seed");
+const { validateDatabaseTarget } = require("../db");
 const { createMockState } = require("./helpers/mock-db");
 
 const VALID_STAGING_URL = "mongodb+srv://user:pass@aaharnest-staging.example.net/?retryWrites=true&w=majority";
@@ -217,4 +218,58 @@ test("seedDatabase(..., { force: true }) never overwrites existing stock, custom
   assert.equal((await state.db.collection("users").findOne({ id: "cust-1" })).email, "c@example.com");
   assert.equal((await state.db.collection("orders").findOne({ order_number: "AN-TEST-1" })).grand_total, 499);
   assert.equal((await state.db.collection("addresses").findOne({ id: "addr-1" })).pincode, "751007");
+});
+
+test("Runtime DB connection guard isolates staging, test, and production databases", () => {
+  assert.doesNotThrow(() =>
+    validateDatabaseTarget({
+      appEnv: "staging",
+      dbName: "aaharnest_staging",
+      mongoUrl: "mongodb://user:pass@host/aaharnest_staging?retryWrites=true",
+    })
+  );
+  assert.doesNotThrow(() =>
+    validateDatabaseTarget({
+      appEnv: "staging",
+      dbName: "aaharnest_staging",
+      mongoUrl: "mongodb://user:pass@host/?retryWrites=true",
+    })
+  );
+  assert.throws(
+    () => validateDatabaseTarget({ appEnv: "staging", dbName: "aaharnest", mongoUrl: "mongodb://user:pass@host/" }),
+    /aaharnest_staging/
+  );
+  assert.throws(
+    () => validateDatabaseTarget({ appEnv: "staging", dbName: "aaharnest_test", mongoUrl: "mongodb://user:pass@host/" }),
+    /aaharnest_staging/
+  );
+  assert.throws(
+    () =>
+      validateDatabaseTarget({
+        appEnv: "staging",
+        dbName: "aaharnest_staging",
+        mongoUrl: "mongodb://user:pass@host/aaharnest?retryWrites=true",
+      }),
+    /URI database/
+  );
+  assert.throws(
+    () => validateDatabaseTarget({ appEnv: "production", dbName: "aaharnest_staging", mongoUrl: "mongodb://user:pass@host/" }),
+    /non-production database/
+  );
+  assert.throws(
+    () =>
+      validateDatabaseTarget({
+        appEnv: "production",
+        dbName: "aaharnest",
+        mongoUrl: "mongodb://user:pass@host/aaharnest_test?retryWrites=true",
+      }),
+    /non-production URI database/
+  );
+  assert.doesNotThrow(() =>
+    validateDatabaseTarget({
+      appEnv: "production",
+      dbName: "aaharnest",
+      mongoUrl: "mongodb://user:pass@host/aaharnest?retryWrites=true",
+    })
+  );
 });

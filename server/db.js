@@ -199,14 +199,80 @@ async function detectReplicaSetTransactions(db) {
 }
 
 /**
+ * Extract explicit database name from a MongoDB URI path (empty if omitted).
+ */
+function extractUriDbName(uri) {
+  if (!uri) return "";
+  try {
+    const parsed = new URL(uri);
+    const seg = (parsed.pathname || "").replace(/^\/+/, "").split("/")[0];
+    return decodeURIComponent(seg || "").trim();
+  } catch {
+    const withoutScheme = String(uri).replace(/^mongodb(\+srv)?:\/\//i, "");
+    const slashIdx = withoutScheme.indexOf("/");
+    if (slashIdx === -1) return "";
+    const afterSlash = withoutScheme.slice(slashIdx + 1).split("?")[0];
+    return afterSlash.split("/")[0].trim();
+  }
+}
+
+/**
+ * Fail closed if APP_ENV, DB_NAME, and MONGO_URL URI path disagree or risk cross-env writes.
+ */
+function validateDatabaseTarget(config) {
+  const env = String(config?.appEnv || "").toLowerCase();
+  const dbName = String(config?.dbName || "").trim();
+  const uriDb = extractUriDbName(config?.mongoUrl || "");
+
+  if (env === "test") {
+    if (dbName !== "aaharnest_test") {
+      throw new Error(
+        `Refusing MongoDB connection when APP_ENV=test to non-test database ${JSON.stringify(dbName)}; only "aaharnest_test" is permitted.`
+      );
+    }
+    if (uriDb && uriDb !== "aaharnest_test") {
+      throw new Error(
+        `Refusing MongoDB connection when APP_ENV=test with URI database ${JSON.stringify(uriDb)}; only "aaharnest_test" is permitted.`
+      );
+    }
+    return;
+  }
+
+  if (env === "staging") {
+    if (dbName !== "aaharnest_staging") {
+      throw new Error(
+        `Refusing MongoDB connection when APP_ENV=staging to ${JSON.stringify(dbName)}; only "aaharnest_staging" is permitted.`
+      );
+    }
+    if (uriDb && uriDb !== "aaharnest_staging") {
+      throw new Error(
+        `Refusing MongoDB connection when APP_ENV=staging with URI database ${JSON.stringify(uriDb)}; only "aaharnest_staging" is permitted.`
+      );
+    }
+    return;
+  }
+
+  if (env === "production") {
+    const lowerDb = dbName.toLowerCase();
+    const lowerUri = uriDb.toLowerCase();
+    if (!lowerDb || lowerDb === "aaharnest_staging" || lowerDb === "aaharnest_test" || lowerDb.includes("staging") || lowerDb.includes("test")) {
+      throw new Error(
+        `Refusing MongoDB connection when APP_ENV=production to non-production database ${JSON.stringify(dbName)}.`
+      );
+    }
+    if (lowerUri && (lowerUri === "aaharnest_staging" || lowerUri === "aaharnest_test" || lowerUri.includes("staging") || lowerUri.includes("test"))) {
+      throw new Error(
+        `Refusing MongoDB connection when APP_ENV=production with non-production URI database ${JSON.stringify(uriDb)}.`
+      );
+    }
+  }
+}
+
+/**
  * Initialize and return the singleton MongoDB connection handle.
  */
 async function connectMongo(config) {
-  if (String(config.appEnv || "").toLowerCase() === "test" && config.dbName !== "aaharnest_test") {
-    throw new Error(
-      `Refusing MongoDB connection when APP_ENV=test to non-test database ${JSON.stringify(config.dbName)}; only "aaharnest_test" is permitted.`
-    );
-  }
+  validateDatabaseTarget(config);
   if (sharedState && sharedState.connected) {
     if (sharedState.dbName !== config.dbName) {
       throw new Error(
@@ -235,6 +301,12 @@ async function connectMongo(config) {
 
   await client.connect();
   const db = client.db(config.dbName);
+  if (db.databaseName !== config.dbName) {
+    await client.close().catch(() => {});
+    throw new Error(
+      `Refusing MongoDB connection: resolved database ${JSON.stringify(db.databaseName)} does not match configured ${JSON.stringify(config.dbName)}.`
+    );
+  }
   await db.command({ ping: 1 });
   const supportsTransactions = await detectReplicaSetTransactions(db);
   await ensureCollectionsAndIndexes(db);
@@ -278,6 +350,8 @@ async function closeMongo() {
 module.exports = {
   COLLECTIONS,
   INDEX_SPECS,
+  extractUriDbName,
+  validateDatabaseTarget,
   ensureCollectionsAndIndexes,
   detectReplicaSetTransactions,
   connectMongo,
