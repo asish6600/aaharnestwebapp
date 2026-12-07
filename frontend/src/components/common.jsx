@@ -92,7 +92,11 @@ export function useSEO({ title, description, jsonLd, image, noindex = false, bre
     const fullTitle = title ? (title.includes("AaharNest") ? title : `${title} · AaharNest`) : null;
     if (fullTitle) document.title = fullTitle;
     document.documentElement.lang = lang === "or" ? "or" : lang;
-    if (description) metaTag("name", "description", description);
+    if (description) {
+      metaTag("name", "description", description);
+    } else if (fullTitle) {
+      document.head.querySelectorAll('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]').forEach((m) => m.remove());
+    }
     setTag('link[rel="canonical"]', () => { const l = document.createElement("link"); l.rel = "canonical"; return l; }, { href: canonical });
     metaTag(
       "name",
@@ -114,6 +118,9 @@ export function useSEO({ title, description, jsonLd, image, noindex = false, bre
     const scripts = [];
     const blocks = [jsonLd, breadcrumbs?.length && { "@context": "https://schema.org", "@type": "BreadcrumbList",
       itemListElement: breadcrumbs.map((b, i) => ({ "@type": "ListItem", position: i + 1, name: b.name, item: `${origin}/${lang}${b.path}` })) }].filter(Boolean);
+    if (title || blocks.length) {
+      document.head.querySelectorAll('script[data-ssr-seo-ld="1"]').forEach((sc) => sc.remove());
+    }
     blocks.forEach((data) => { const sc = document.createElement("script"); sc.type = "application/ld+json"; sc.dataset.seoLd = "1"; sc.text = JSON.stringify(data); document.head.appendChild(sc); scripts.push(sc); });
     return () => scripts.forEach((sc) => sc.remove());
   }, [origin, title, description, jsonLd, image, noindex, breadcrumbs, type, langs.join()]); // eslint-disable-line react-hooks/exhaustive-deps

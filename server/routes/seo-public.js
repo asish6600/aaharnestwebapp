@@ -1,6 +1,12 @@
 const express = require("express");
+const {
+  LANGS,
+  DEFAULT_PROD_ORIGIN,
+  normalizeOrigin,
+  reviewedLangs,
+  resolveProductionOrigin,
+} = require("../services/seo-origin");
 
-const LANGS = ["en", "hi", "or", "bn", "gu", "ta", "te"];
 const LANG_RE_PART = LANGS.join("|");
 const RETURNS_REDIRECT_RE = new RegExp(`^/(${LANG_RE_PART})/returns/?$`);
 const PRIVATE_PAGE_RE = new RegExp(
@@ -8,7 +14,6 @@ const PRIVATE_PAGE_RE = new RegExp(
 );
 const SEARCH_PAGE_RE = new RegExp(`^/(?:${LANG_RE_PART})/shop/?$`);
 
-const DEFAULT_PROD_ORIGIN = "https://aaharnest.com";
 const PRIVATE_DISALLOW = [
   "/studio",
   "/*/admin",
@@ -61,21 +66,6 @@ function escapeXml(value) {
     .replace(/'/g, "&apos;");
 }
 
-function normalizeOrigin(raw) {
-  const clean = String(raw || "").trim();
-  if (!clean) return "";
-  let parsed;
-  try {
-    parsed = new URL(clean);
-  } catch {
-    return "";
-  }
-  if (!["http:", "https:"].includes(parsed.protocol)) return "";
-  if (parsed.username || parsed.password) return "";
-  if (!parsed.hostname || parsed.origin === "null") return "";
-  return parsed.origin;
-}
-
 function toLastmodDate(value) {
   if (!value) return null;
   const s = String(value).trim();
@@ -84,17 +74,6 @@ function toLastmodDate(value) {
   const parsed = new Date(s);
   if (Number.isNaN(parsed.getTime())) return null;
   return match[1];
-}
-
-function reviewedLangs(doc) {
-  const i18n = doc?.i18n && typeof doc.i18n === "object" ? doc.i18n : {};
-  const out = ["en"];
-  for (const lang of LANGS.slice(1)) {
-    if (i18n[lang] && i18n[lang].reviewed === true) {
-      out.push(lang);
-    }
-  }
-  return out;
 }
 
 function hasPublicDetailRoute(product) {
@@ -113,21 +92,6 @@ function normalizePublisherId(raw) {
   const pub = match[1].toLowerCase();
   if (/^pub-0+$/.test(pub)) return null;
   return pub;
-}
-
-async function resolveProductionOrigin(config, db) {
-  if (db) {
-    try {
-      const seoStudio = await db
-        .collection("app_config")
-        .findOne({ key: "seo_studio" }, { projection: { _id: 0, live_site_url: 1 } });
-      const liveUrl = normalizeOrigin(seoStudio?.live_site_url);
-      if (liveUrl) return liveUrl;
-    } catch {
-      /* fall through to config.appUrl / default */
-    }
-  }
-  return normalizeOrigin(config?.appUrl) || DEFAULT_PROD_ORIGIN;
 }
 
 function buildRobotsTxt({ isProd, origin }) {

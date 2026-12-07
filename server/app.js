@@ -6,6 +6,7 @@ const path = require("path");
 const fs = require("fs");
 const { createApiRouter } = require("./routes");
 const { createSeoPublicRouter } = require("./routes/seo-public");
+const { createSsrHtmlHandler } = require("./services/seo-html");
 const { ROOT_DIR } = require("./config/env");
 
 const STATIC_PREFIXES = ["/images/", "/static/", "/brand/"];
@@ -22,9 +23,9 @@ function createApp({
   smsTransport = null,
   razorpayTransport = null,
   rateLimiter = null,
+  buildDir = path.join(ROOT_DIR, "frontend", "build"),
 }) {
   const app = express();
-  const buildDir = path.join(ROOT_DIR, "frontend", "build");
 
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustedProxyHops);
@@ -72,8 +73,14 @@ function createApp({
   );
 
   if (fs.existsSync(buildDir)) {
+    const ssrHtmlHandler = createSsrHtmlHandler({ config, getDbState, buildDir });
+
+    // Serve root and explicit /index.html through SSR metadata injection rather than express.static.
+    app.get(["/", "/index.html"], ssrHtmlHandler);
+
     app.use(
       express.static(buildDir, {
+        index: false,
         maxAge: "1d",
         setHeaders: (res, filePath) => {
           if (filePath.endsWith(".html")) {
@@ -84,11 +91,11 @@ function createApp({
     );
 
     app.get("/{*path}", (req, res, next) => {
-      if (req.path.startsWith("/api/")) return next();
+      if (req.path === "/api" || req.path.startsWith("/api/")) return next();
       if (isStaticAssetPath(req.path)) {
         return res.status(404).type("text/plain").send("Asset not found");
       }
-      return res.sendFile(path.join(buildDir, "index.html"));
+      return ssrHtmlHandler(req, res, next);
     });
   } else {
     app.get("/{*path}", (req, res, next) => {

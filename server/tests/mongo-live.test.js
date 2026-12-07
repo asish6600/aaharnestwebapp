@@ -236,7 +236,10 @@ test("Live MongoDB replica-set concurrency: stock=1 allows strictly one checkout
       await state.db.collection("users").deleteMany({ id: { $in: testUserIds } });
     } finally {
       if (server) {
-        await new Promise((r) => server.close(r));
+        await new Promise((r) => {
+          server.closeAllConnections?.();
+          server.close(r);
+        });
       }
       await closeMongo();
     }
