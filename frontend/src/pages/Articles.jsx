@@ -4,6 +4,7 @@ import api from "@/lib/api";
 import { MediaImg } from "@/lib/media";
 import { Container, Section, SectionHeading, GridSkeleton, PageLoader, useSEO, SEO_LANGS } from "@/components/common";
 import { useSiteOrigin } from "@/lib/siteOrigin";
+import { buildArticleSchema, normalizeArticleImage } from "@/lib/seoSchema";
 import { ArticleCard } from "@/components/cards";
 import { ProductCard } from "@/components/product/ProductCard";
 
@@ -38,23 +39,27 @@ export function ArticleDetail() {
   const [d, setD] = useState(null);
   useEffect(() => { api.get(`/articles/${slug}`).then((r) => setD(r.data)).catch(() => setD(false)); }, [slug]);
   const articleLangs = Array.isArray(d?.langs) && d.langs.length ? d.langs : ["en"];
+  const articleNoindex = Boolean(d?.article?.seo?.noindex);
   const canonLang = articleLangs.includes(lang) ? lang : "en";
-  const rawImg = d?.article?.image === "/images/hero-idli.webp" ? "/images/dish-idli.webp" : d?.article?.image;
-  const articleImg = rawImg ? (/^https?:\/\//i.test(rawImg) ? rawImg : `${origin}${rawImg}`) : undefined;
+  const rawImg = normalizeArticleImage(d?.article?.image);
+  const canonicalUrl = d?.article ? `${origin}/${canonLang}/articles/${encodeURIComponent(d.article.slug || slug)}` : "";
   useSEO(
     d === false
       ? { title: "Article not found · AaharNest", noindex: true }
       : d && d.article
         ? {
-            title: d.article.seo_title || `${d.article.title} · AaharNest`,
-            description: d.article.seo_description || d.article.summary,
+            title: d.article.seo?.seo_title || d.article.seo_title || `${d.article.title} · AaharNest`,
+            description: d.article.seo?.meta_description || d.article.seo_description || d.article.summary,
             image: rawImg,
             type: "article",
-            langs: articleLangs,
-            jsonLd: { "@context": "https://schema.org", "@type": "Article", headline: d.article.seo_title || d.article.title, description: d.article.seo_description || d.article.summary, image: articleImg,
-              author: { "@type": "Organization", name: d.article.author || "AaharNest Editorial Team" }, publisher: { "@type": "Organization", name: "AaharNest", logo: { "@type": "ImageObject", url: `${origin}/icon-512.png` } },
-              datePublished: d.article.created_at, dateModified: d.article.updated_at || d.article.created_at, mainEntityOfPage: `${origin}/${canonLang}/articles/${encodeURIComponent(d.article.slug)}` },
-            breadcrumbs: [{ name: "Home", path: "" }, { name: "Articles", path: "/articles" }, { name: d.article.title, path: `/articles/${d.article.slug}` }],
+            noindex: articleNoindex,
+            langs: articleNoindex ? [] : articleLangs,
+            jsonLd: buildArticleSchema({ article: d.article, origin, canonicalUrl }),
+            breadcrumbs: [
+              { name: "Home", path: "" },
+              { name: "Articles", path: "/articles" },
+              { name: d.article.title, path: `/articles/${encodeURIComponent(d.article.slug || slug)}` },
+            ],
           }
         : {}
   );

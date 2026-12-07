@@ -305,7 +305,7 @@ function createSupportRepo({ db, config, emailService = null }) {
     const { reviewedLangs } = require("../routes/seo-public");
     const p = await db
       .collection("products")
-      .findOne({ slug, status: "PUBLISHED" }, { projection: { _id: 0, name: 1, short_description: 1, seo: 1, seo_title: 1, seo_description: 1, seo_faqs: 1, i18n: 1 } });
+      .findOne({ slug, status: "PUBLISHED" }, { projection: { _id: 0, name: 1, short_description: 1, seo: 1, seo_title: 1, seo_description: 1, seo_faqs: 1, rating: 1, rating_count: 1, i18n: 1 } });
     if (!p) return null;
     const seo = p.seo || {};
     const langs = reviewedLangs(p, "product");
@@ -320,6 +320,8 @@ function createSupportRepo({ db, config, emailService = null }) {
       },
       faqs: p.seo_faqs || [],
       langs,
+      rating: p.rating ?? null,
+      rating_count: Number.isInteger(Number(p.rating_count)) ? Number(p.rating_count) : 0,
       translation: tr ? { name: tr.name, description: tr.description || tr.short_description || "" } : null,
     };
   }

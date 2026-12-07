@@ -8,48 +8,28 @@ const {
   normalizeOrigin,
   reviewedLangs,
 } = require("./seo-origin");
+const {
+  HOME_SEO_TITLE,
+  HOME_SEO_DESCRIPTION,
+  CATEGORIES_INDEX_TITLE,
+  CATEGORIES_INDEX_DESCRIPTION,
+  sanitizeImageUrl,
+  normalizeArticleImage,
+  buildOrganizationSchema,
+  buildWebSiteSchema,
+  buildAggregateRating,
+  toIsoDuration,
+  buildRecipeSchema,
+  buildArticleSchema,
+  buildCategorySchema,
+  buildCategoriesIndexSchema,
+} = require("./seo-schema");
 
 const DB_TIMEOUT_MS = 1500;
 const CONFIG_CACHE_TTL_MS = 15000;
 
-const HOME_TITLE = "AaharNest — Know Your Food. Choose with Confidence.";
-const HOME_DESC_DESKTOP =
-  "A trusted Indian marketplace to discover thoughtfully sourced Indian pantry staples from Odisha — millets, dals, flours, spices and cold-pressed oils — with clear labels, honest ingredients and traditional recipes.";
-const CUSTOMER_CARE_EMAIL = "customercare@aaharnest.com";
-
-function buildOrganizationSchema(origin) {
-  return {
-    "@context": "https://schema.org",
-    "@type": "Organization",
-    name: "AaharNest",
-    slogan: "Know your food. Choose with confidence.",
-    url: origin,
-    logo: {
-      "@type": "ImageObject",
-      url: `${origin}/icon-512.png`,
-    },
-    contactPoint: {
-      "@type": "ContactPoint",
-      email: CUSTOMER_CARE_EMAIL,
-      contactType: "customer service",
-    },
-  };
-}
-
-function buildWebSiteSchema(origin, lang = "en") {
-  const safeLang = LANGS.includes(lang) ? lang : "en";
-  return {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    name: "AaharNest",
-    url: origin,
-    potentialAction: {
-      "@type": "SearchAction",
-      target: `${origin}/${safeLang}/shop?q={search_term_string}`,
-      "query-input": "required name=search_term_string",
-    },
-  };
-}
+const HOME_TITLE = HOME_SEO_TITLE;
+const HOME_DESC_DESKTOP = HOME_SEO_DESCRIPTION;
 
 const STATIC_PUBLIC_ROUTES = {
   "/shop": {
@@ -58,7 +38,8 @@ const STATIC_PUBLIC_ROUTES = {
       "Shop organic Indian food — millets, dals, flours, spices, seeds, cold-pressed oils, teas and healthy snacks from AaharNest.",
   },
   "/categories": {
-    title: "Categories · AaharNest",
+    title: CATEGORIES_INDEX_TITLE,
+    description: CATEGORIES_INDEX_DESCRIPTION,
   },
   "/daily-deals": {
     title: "Today's Deals · AaharNest",
@@ -209,6 +190,8 @@ const PRODUCT_SSR_PROJECTION = {
   has_detail_route: 1,
   variant_group: 1,
   variant_primary: 1,
+  rating: 1,
+  rating_count: 1,
   i18n: 1,
 };
 
@@ -221,16 +204,38 @@ const CATEGORY_SSR_PROJECTION = {
   seo: 1,
 };
 
+const CATEGORY_ITEMLIST_PROJECTION = {
+  _id: 0,
+  slug: 1,
+  name: 1,
+  featured: 1,
+  sales_count: 1,
+  has_detail_route: 1,
+  canonical_slug: 1,
+  "seo.canonical_slug": 1,
+  i18n: 1,
+};
+
 const RECIPE_SSR_PROJECTION = {
   _id: 0,
   slug: 1,
   title: 1,
   summary: 1,
+  description: 1,
   image: 1,
   ingredients: 1,
+  steps: 1,
+  prep: 1,
+  cook: 1,
   total: 1,
+  minutes: 1,
+  servings: 1,
+  nutrition: 1,
+  cuisine: 1,
   category: 1,
   author: 1,
+  created_at: 1,
+  updated_at: 1,
   seo: 1,
   i18n: 1,
 };
@@ -287,23 +292,6 @@ function sanitizeVerificationToken(raw) {
     return null;
   }
   return s;
-}
-
-function sanitizeImageUrl(raw, origin) {
-  const s = String(raw || "").trim();
-  if (!s) return `${origin}/og.jpg`;
-  if (s.startsWith("/") && !s.startsWith("//")) {
-    return `${origin}${s}`;
-  }
-  try {
-    const parsed = new URL(s);
-    if (!["http:", "https:"].includes(parsed.protocol)) return `${origin}/og.jpg`;
-    if (parsed.username || parsed.password) return `${origin}/og.jpg`;
-    if (!parsed.hostname || parsed.origin === "null") return `${origin}/og.jpg`;
-    return parsed.href;
-  } catch {
-    return `${origin}/og.jpg`;
-  }
 }
 
 function ensureBrandTitle(raw) {
@@ -579,10 +567,6 @@ function renderHtmlDocument(templateHtml, meta) {
   return withLang.replace(/<\/head>/i, () => `${headMarkup}</head>`);
 }
 
-function normalizeArticleImage(img) {
-  return img === "/images/hero-idli.webp" ? "/images/dish-idli.webp" : img;
-}
-
 function buildBreadcrumbs(origin, lang, items) {
   return {
     "@context": "https://schema.org",
@@ -743,6 +727,41 @@ async function resolveHtmlPageRaw({ req, config, db }) {
   }
 
   // 6. Public Static Informational Pages
+  if (subPath === "/categories") {
+    const canonical = `${origin}/${lang}/categories`;
+    let cats = [];
+    let degraded = site.degraded;
+    if (db) {
+      try {
+        cats = await withDbTimeout(
+          db
+            .collection("categories")
+            .find({ status: "PUBLISHED" }, { projection: { _id: 0, slug: 1, name: 1 } })
+            .limit(30)
+            .toArray()
+        );
+      } catch {
+        degraded = true;
+      }
+    }
+    return baseMeta({
+      status: 200,
+      noStore: !config.isProd || degraded,
+      lang,
+      subPath,
+      canonical,
+      langs: LANGS,
+      ...STATIC_PUBLIC_ROUTES["/categories"],
+      jsonLd: [
+        buildCategoriesIndexSchema({ origin, lang, categories: cats, canonicalUrl: canonical }),
+        buildBreadcrumbs(origin, lang, [
+          { name: "Home", path: "" },
+          { name: "Categories", path: "/categories" },
+        ]),
+      ],
+    });
+  }
+
   if (STATIC_PUBLIC_ROUTES[subPath]) {
     return baseMeta({
       status: 200,
@@ -842,6 +861,7 @@ async function resolveHtmlPageRaw({ req, config, db }) {
         const images = (Array.isArray(p.images) && p.images.length ? p.images : [p.image])
           .filter(Boolean)
           .map((u) => sanitizeImageUrl(u, origin));
+        const aggregateRating = buildAggregateRating(raw);
         const productLd = {
           "@context": "https://schema.org",
           "@type": "Product",
@@ -852,6 +872,7 @@ async function resolveHtmlPageRaw({ req, config, db }) {
           ...(p.sku ? { sku: p.sku } : {}),
           ...(p.gtin ? { gtin: p.gtin } : {}),
           brand: { "@type": "Brand", name: p.brand || "AaharNest" },
+          ...(aggregateRating ? { aggregateRating } : {}),
           offers: {
             "@type": "Offer",
             url: canonical,
@@ -904,6 +925,23 @@ async function resolveHtmlPageRaw({ req, config, db }) {
         if (!cat) return notFoundMeta(lang);
         const noindex = Boolean(cat.seo?.noindex);
         const canonical = `${origin}/${lang}/categories/${encodeURIComponent(cat.slug)}`;
+        const catProducts = await withDbTimeout(
+          db
+            .collection("products")
+            .find(
+              {
+                status: "PUBLISHED",
+                category: cat.slug,
+                variant_primary: { $ne: false },
+                has_detail_route: { $ne: false },
+                is_combo: cat.slug === "combos" ? true : { $ne: true },
+              },
+              { projection: CATEGORY_ITEMLIST_PROJECTION }
+            )
+            .sort({ featured: -1, sales_count: -1 })
+            .limit(60)
+            .toArray()
+        );
         return baseMeta({
           status: 200,
           noStore: !config.isProd || noindex,
@@ -916,13 +954,13 @@ async function resolveHtmlPageRaw({ req, config, db }) {
           langs: noindex ? [] : LANGS,
           image: cat.image,
           jsonLd: [
-            {
-              "@context": "https://schema.org",
-              "@type": "CollectionPage",
-              name: cat.name,
-              ...(cat.note ? { description: cat.note } : {}),
-              url: canonical,
-            },
+            buildCategorySchema({
+              origin,
+              lang,
+              category: cat,
+              products: catProducts,
+              canonicalUrl: canonical,
+            }),
             buildBreadcrumbs(origin, lang, [
               { name: "Home", path: "" },
               { name: "Categories", path: "/categories" },
@@ -941,15 +979,7 @@ async function resolveHtmlPageRaw({ req, config, db }) {
         const langs = noindex ? [] : reviewedLangs(recipe, "recipe");
         const canonLang = langs.includes(lang) ? lang : "en";
         const canonical = `${origin}/${canonLang}/recipes/${encodeURIComponent(recipe.slug)}`;
-        const recipeLd = {
-          "@context": "https://schema.org",
-          "@type": "Recipe",
-          name: recipe.title,
-          image: sanitizeImageUrl(recipe.image, origin),
-          ...(recipe.summary ? { description: recipe.summary } : {}),
-          ...(Array.isArray(recipe.ingredients) && recipe.ingredients.length ? { recipeIngredient: recipe.ingredients } : {}),
-          ...(recipe.total ? { totalTime: recipe.total } : {}),
-        };
+        const recipeLd = buildRecipeSchema({ recipe, origin });
         return baseMeta({
           status: 200,
           noStore: !config.isProd || noindex,
@@ -985,22 +1015,7 @@ async function resolveHtmlPageRaw({ req, config, db }) {
         const canonical = `${origin}/${canonLang}/articles/${encodeURIComponent(article.slug)}`;
         const title = article.seo?.seo_title || article.seo_title || `${article.title} · AaharNest`;
         const desc = article.seo?.meta_description || article.seo_description || article.summary || "";
-        const articleLd = {
-          "@context": "https://schema.org",
-          "@type": "Article",
-          headline: article.seo_title || article.title,
-          ...(desc ? { description: desc } : {}),
-          ...(image ? { image: sanitizeImageUrl(image, origin) } : {}),
-          author: { "@type": "Organization", name: article.author || "AaharNest Editorial Team" },
-          publisher: {
-            "@type": "Organization",
-            name: "AaharNest",
-            logo: { "@type": "ImageObject", url: `${origin}/icon-512.png` },
-          },
-          ...(article.created_at ? { datePublished: article.created_at } : {}),
-          ...(article.updated_at || article.created_at ? { dateModified: article.updated_at || article.created_at } : {}),
-          mainEntityOfPage: canonical,
-        };
+        const articleLd = buildArticleSchema({ article, origin, canonicalUrl: canonical });
         return baseMeta({
           status: 200,
           noStore: !config.isProd || noindex,
@@ -1101,6 +1116,11 @@ module.exports = {
   renderHtmlDocument,
   buildOrganizationSchema,
   buildWebSiteSchema,
+  buildAggregateRating,
+  toIsoDuration,
+  buildRecipeSchema,
+  buildArticleSchema,
+  buildCategorySchema,
   escapeHtml,
   safeJsonLd,
   sanitizeImageUrl,

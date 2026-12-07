@@ -6,8 +6,9 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { PackageSearch, SlidersHorizontal, X, Search } from "lucide-react";
 import api from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { siteOrigin } from "@/lib/siteOrigin";
-import { Container, Section, SectionHeading, GridSkeleton, useSEO, EmptyState, OutlineBtn, PrimaryBtn } from "@/components/common";
+import { useSiteOrigin } from "@/lib/siteOrigin";
+import { Container, Section, SectionHeading, GridSkeleton, useSEO, SEO_LANGS, EmptyState, OutlineBtn, PrimaryBtn } from "@/components/common";
+import { buildCategorySchema, buildCategoriesIndexSeoArgs } from "@/lib/seoSchema";
 import { LangLink } from "@/components/LangLink";
 import { ProductCard, CategoryCard } from "@/components/cards";
 import { PRODUCT_GRID } from "@/components/product/ProductCard";
@@ -364,17 +365,18 @@ export function Categories() {
 }
 
 function DesktopCategories() {
-  const { t, catName } = useI18n();
-  const [cats, setCats] = useState([]);
-  useSEO({ title: "Categories · AaharNest" });
-  useEffect(() => { api.get("/categories").then((r) => setCats(r.data.categories)).catch(() => {}); }, []);
+  const { t, lang } = useI18n();
+  const origin = useSiteOrigin();
+  const [cats, setCats] = useState(null);
+  useSEO(buildCategoriesIndexSeoArgs({ categories: cats, origin, lang }));
+  useEffect(() => { api.get("/categories").then((r) => setCats(r.data.categories)).catch(() => setCats([])); }, []);
   return (
     <Section className="!pt-3 md:!pt-20">
-      <MobileCategoryGrid cats={cats} />
+      <MobileCategoryGrid cats={cats || []} />
       <Container className="hidden md:block">
         <SectionHeading as="h1" eyebrow={t("common.explore")} title={t("home.shopByCategory")} />
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
-          {cats.map((c) => <CategoryCard key={c.slug} c={c} />)}
+          {(cats || []).map((c) => <CategoryCard key={c.slug} c={c} />)}
         </div>
       </Container>
     </Section>
@@ -382,8 +384,10 @@ function DesktopCategories() {
 }
 
 export function Category() {
-  const { t, catName } = useI18n();
-  const { slug } = useParams();
+  const { t, catName, lang: ctxLang } = useI18n();
+  const origin = useSiteOrigin();
+  const { slug, lang: paramLang } = useParams();
+  const lang = SEO_LANGS.includes(paramLang) ? paramLang : (SEO_LANGS.includes(ctxLang) ? ctxLang : "en");
   const [products, setProducts] = useState(null);
   const [cat, setCat] = useState(null);
   // null = still loading, false = no such category (e.g. a retired slug someone
@@ -400,20 +404,30 @@ export function Category() {
         setExists(!!found);
       })
       .catch(() => setExists(false));
-    api.get(`/products?category=${slug}${slug === "combos" ? "&combo=true" : ""}`)
+    api.get(`/products?category=${encodeURIComponent(slug)}${slug === "combos" ? "&combo=true" : ""}`)
       .then((r) => setProducts(r.data.products)).catch(() => setProducts([]));
   }, [slug]);
 
+  const catNoindex = Boolean(cat?.seo?.noindex);
+  const canonicalUrl = cat ? `${origin}/${lang}/categories/${encodeURIComponent(cat.slug)}` : "";
   useSEO(
     exists === false
       ? { title: "Category not found · AaharNest", noindex: true }
-      : {
-          title: `${cat?.name || "Category"} · AaharNest`,
-          description: cat?.note,
-          breadcrumbs: cat ? [{ name: "Home", path: "" }, { name: "Categories", path: "/categories" }, { name: cat.name, path: `/categories/${cat.slug}` }] : undefined,
-          jsonLd: cat && products?.length ? { "@context": "https://schema.org", "@type": "CollectionPage", name: cat.name, description: cat.note,
-            mainEntity: { "@type": "ItemList", itemListElement: products.slice(0, 30).map((p, i) => ({ "@type": "ListItem", position: i + 1, url: `${siteOrigin()}/en/product/${p.slug}`, name: p.name })) } } : undefined,
-        }
+      : cat && products
+        ? {
+            title: cat.seo?.seo_title || `${cat.name} · AaharNest`,
+            description: cat.seo?.meta_description || cat.note,
+            image: cat.image,
+            noindex: catNoindex,
+            langs: catNoindex ? [] : SEO_LANGS,
+            breadcrumbs: [
+              { name: "Home", path: "" },
+              { name: "Categories", path: "/categories" },
+              { name: cat.name, path: `/categories/${encodeURIComponent(cat.slug)}` },
+            ],
+            jsonLd: buildCategorySchema({ origin, lang, category: cat, products, canonicalUrl }),
+          }
+        : {}
   );
 
   if (exists === false) {

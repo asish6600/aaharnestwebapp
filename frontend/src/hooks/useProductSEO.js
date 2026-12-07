@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import api from "@/lib/api";
 import { useSEO, SEO_LANGS } from "@/components/common";
 import { useSiteOrigin } from "@/lib/siteOrigin";
+import { buildAggregateRating, sanitizeImageUrl } from "@/lib/seoSchema";
 
 const EMPTY_FAQS = [];
 const EMPTY_SEO = {};
@@ -61,7 +62,11 @@ export function useProductSEO(d, slug) {
   const jsonLd = useMemo(() => {
     if (!p) return null;
     const url = `${origin}/${canonLang}/product/${encodeURIComponent(p.slug || slug)}`;
-    const abs = (u) => (!u ? `${origin}/og.jpg` : /^https?:\/\//i.test(u) ? u : `${origin}${u}`);
+    const abs = (u) => sanitizeImageUrl(u, origin);
+    const aggregateRating = buildAggregateRating({
+      rating: ov?.rating ?? p.rating,
+      rating_count: ov?.rating_count ?? p.rating_count,
+    });
     const product = {
       "@context": "https://schema.org",
       "@type": "Product",
@@ -72,6 +77,7 @@ export function useProductSEO(d, slug) {
       sku: p.sku || undefined,
       ...(p.gtin ? { gtin: p.gtin } : {}),
       brand: { "@type": "Brand", name: p.brand || "AaharNest" },
+      ...(aggregateRating ? { aggregateRating } : {}),
       offers: {
         "@type": "Offer",
         url,
@@ -94,7 +100,7 @@ export function useProductSEO(d, slug) {
         })),
       },
     ];
-  }, [p, origin, canonLang, slug, name, description, faqs]);
+  }, [p, ov, origin, canonLang, slug, name, description, faqs]);
   const breadcrumbs = useMemo(
     () =>
       p

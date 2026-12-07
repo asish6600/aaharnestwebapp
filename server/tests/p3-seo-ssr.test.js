@@ -305,7 +305,7 @@ test("Product, category, recipe, and article SSR render live MongoDB metadata an
     const recBlocks = extractJsonLdBlocks(recRes.body);
     const recLd = recBlocks.find((b) => b.parsed["@type"] === "Recipe")?.parsed;
     assert.ok(recLd);
-    assert.equal(recLd.totalTime, "25 mins");
+    assert.equal(recLd.totalTime, "PT25M");
 
     // 4. Article detail (plus hero-idli normalization & no admin metadata leak)
     const artRes = await rawRequest(srv.baseUrl, "/en/articles/why-soak-millets");
@@ -1030,8 +1030,8 @@ test("P3 Phase 3 P0: Recipes & Articles API return reviewed-only langs, strip un
     // 5. Client Recipes.jsx & Articles.jsx wire d.langs into useSEO
     const recipesSrc = fs.readFileSync(path.resolve(__dirname, "../../frontend/src/pages/Recipes.jsx"), "utf8");
     const articlesSrc = fs.readFileSync(path.resolve(__dirname, "../../frontend/src/pages/Articles.jsx"), "utf8");
-    assert.match(recipesSrc, /langs:\s*recipeLangs/);
-    assert.match(articlesSrc, /langs:\s*articleLangs/);
+    assert.match(recipesSrc, /langs:\s*recipeNoindex\s*\?\s*\[\]\s*:\s*recipeLangs/);
+    assert.match(articlesSrc, /langs:\s*articleNoindex\s*\?\s*\[\]\s*:\s*articleLangs/);
   } finally {
     await srv.close();
   }
@@ -1466,6 +1466,522 @@ test("M1-R1 & L4: Article section-type rules reject heading-only sections and Pr
     for (const badLoc of ["ta", "te"]) {
       assert.ok(!sitemap.body.includes(`https://aaharnest.com/${badLoc}/articles/m1-r1-positive-article`));
     }
+  } finally {
+    await srv.close();
+  }
+});
+
+function loadFrontendSeoSchemaExports() {
+  const vm = require("vm");
+  const rawSrc = fs.readFileSync(
+    path.resolve(__dirname, "../../frontend/src/lib/seoSchema.js"),
+    "utf8"
+  );
+  const transformed = rawSrc
+    .replace(/import\s+\{[^}]*\}\s+from\s+["']@\/lib\/i18n["'];?\s*/, 'const LOCALE_CODES = ["en", "hi", "or", "bn", "gu", "ta", "te"];\n')
+    .replace(/export\s+const\s+/g, "const ")
+    .replace(/export\s+function\s+/g, "function ");
+  const exportedNames = [
+    "HOME_SEO_TITLE",
+    "HOME_SEO_DESCRIPTION",
+    "CUSTOMER_CARE_EMAIL",
+    "CATEGORIES_INDEX_TITLE",
+    "CATEGORIES_INDEX_DESCRIPTION",
+    "resolveValidImageUrl",
+    "sanitizeImageUrl",
+    "normalizeArticleImage",
+    "hasPublicDetailRoute",
+    "deriveProductReviewedLangs",
+    "buildOrganizationSchema",
+    "buildWebSiteSchema",
+    "buildAggregateRating",
+    "toIsoDuration",
+    "buildNutritionSchema",
+    "buildRecipeSchema",
+    "buildArticleSchema",
+    "buildCategorySchema",
+    "buildCategoriesIndexSchema",
+    "buildCategoriesIndexSeoArgs",
+  ];
+  const sandbox = {};
+  vm.runInNewContext(
+    `${transformed}\n;Object.assign(this, { ${exportedNames.join(", ")} });`,
+    sandbox
+  );
+  return sandbox;
+}
+
+test("P3 Phase 3 P1 (Task 1): Product AggregateRating emits only for genuine positive integer reviewCount and rating 1..5", async () => {
+  const { createReviewRepo } = require("../repositories/review-repo");
+  const serverSchema = require("../services/seo-schema");
+  const clientSchema = loadFrontendSeoSchemaExports();
+
+  // 1. Unit & server/client parity checks for valid & invalid cases
+  for (const [doc, expected] of [
+    [{ rating: 4.6, rating_count: 3 }, { "@type": "AggregateRating", ratingValue: 4.6, reviewCount: 3 }],
+    [{ rating: 5, rating_count: 1 }, { "@type": "AggregateRating", ratingValue: 5, reviewCount: 1 }],
+    [{ rating: 1, rating_count: 12 }, { "@type": "AggregateRating", ratingValue: 1, reviewCount: 12 }],
+    [{ rating: 4.5, rating_count: 0 }, undefined],
+    [{ rating: null, rating_count: 4 }, undefined],
+    [{ rating: undefined, rating_count: 4 }, undefined],
+    [{ rating: "NaN", rating_count: 4 }, undefined],
+    [{ rating: 0.9, rating_count: 4 }, undefined],
+    [{ rating: 5.1, rating_count: 4 }, undefined],
+    [{ rating: 4.5, rating_count: 2.5 }, undefined],
+    [{ rating: 4.5, rating_count: -1 }, undefined],
+    [{ rating: 4.5, rating_count: false }, undefined],
+    [{ rating: true, rating_count: 2 }, undefined],
+  ]) {
+    assert.deepEqual(serverSchema.buildAggregateRating(doc), expected);
+    assert.deepEqual(
+      clientSchema.buildAggregateRating(doc) ? JSON.parse(JSON.stringify(clientSchema.buildAggregateRating(doc))) : undefined,
+      expected
+    );
+  }
+
+  // 2. End-to-end review-repo -> MongoDB -> SSR HTML & /api/seo/product/:slug
+  const state = await createMockState();
+  await state.db.collection("products").insertOne({
+    slug: "p1-zero-reviews-ragi",
+    name: "Unreviewed Rating Ragi",
+    category: "organic-millets-grains",
+    description: "No reviews yet.",
+    price: 150,
+    mrp: 180,
+    stock: 20,
+    rating: null,
+    rating_count: 0,
+    status: "PUBLISHED",
+  });
+  await state.db.collection("products").insertOne({
+    slug: "p1-invalid-rating-dal",
+    name: "Invalid Rating Dal",
+    category: "organic-pulses-dals",
+    description: "Out of bounds rating test.",
+    price: 190,
+    mrp: 220,
+    stock: 15,
+    rating: 5.8,
+    rating_count: 2,
+    status: "PUBLISHED",
+  });
+  await state.db.collection("products").insertOne({
+    slug: "p1-verified-reviewed-turmeric",
+    name: "Verified Reviewed Turmeric",
+    category: "organic-spices",
+    description: "Pure Kandhamal turmeric.",
+    price: 220,
+    mrp: 260,
+    stock: 30,
+    rating: null,
+    rating_count: 0,
+    status: "PUBLISHED",
+  });
+  await state.db.collection("orders").insertOne({
+    order_number: "ORD-P1-REV-1",
+    user_id: "user-rev-1",
+    items: [{ slug: "p1-verified-reviewed-turmeric", qty: 1 }],
+  });
+  await state.db.collection("orders").insertOne({
+    order_number: "ORD-P1-REV-2",
+    user_id: "user-rev-2",
+    items: [{ slug: "p1-verified-reviewed-turmeric", qty: 1 }],
+  });
+  const reviewRepo = createReviewRepo({ db: state.db });
+  await reviewRepo.upsertReview(
+    "p1-verified-reviewed-turmeric",
+    { id: "user-rev-1", display_name: "Aditi" },
+    { rating: 5, title: "Fresh aroma", body: "Great quality." }
+  );
+  await reviewRepo.upsertReview(
+    "p1-verified-reviewed-turmeric",
+    { id: "user-rev-2", display_name: "Rohan" },
+    { rating: 4, title: "Good", body: "Clean packaging." }
+  );
+
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    const zeroSsr = await rawRequest(srv.baseUrl, "/en/product/p1-zero-reviews-ragi");
+    assert.equal(zeroSsr.status, 200);
+    const zeroLd = extractJsonLdBlocks(zeroSsr.body).find((b) => b.parsed["@type"] === "Product")?.parsed;
+    assert.equal(zeroLd.aggregateRating, undefined);
+
+    const invalidSsr = await rawRequest(srv.baseUrl, "/en/product/p1-invalid-rating-dal");
+    assert.equal(invalidSsr.status, 200);
+    const invalidLd = extractJsonLdBlocks(invalidSsr.body).find((b) => b.parsed["@type"] === "Product")?.parsed;
+    assert.equal(invalidLd.aggregateRating, undefined);
+
+    const ratedSsr = await rawRequest(srv.baseUrl, "/en/product/p1-verified-reviewed-turmeric");
+    assert.equal(ratedSsr.status, 200);
+    const ratedLd = extractJsonLdBlocks(ratedSsr.body).find((b) => b.parsed["@type"] === "Product")?.parsed;
+    assert.deepEqual(ratedLd.aggregateRating, {
+      "@type": "AggregateRating",
+      ratingValue: 4.5,
+      reviewCount: 2,
+    });
+
+    const seoApi = JSON.parse((await rawRequest(srv.baseUrl, "/api/seo/product/p1-verified-reviewed-turmeric?lang=en")).body);
+    assert.equal(seoApi.rating, 4.5);
+    assert.equal(seoApi.rating_count, 2);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("P3 Phase 3 P1 (Task 2): Recipe structured data converts ISO durations, omits ranges/No cooking, emits HowToStep & NutritionInformation with SSR/client parity", async () => {
+  const serverSchema = require("../services/seo-schema");
+  const clientSchema = loadFrontendSeoSchemaExports();
+
+  // 1. Duration conversion unit checks across server & client
+  for (const [raw, expected] of [
+    ["35 min", "PT35M"],
+    ["60 min", "PT1H"],
+    ["75 min", "PT1H15M"],
+    ["90 min", "PT1H30M"],
+    ["20 min (plus soaking)", "PT20M"],
+    ["10 min (plus 8-10 hours fermenting)", "PT10M"],
+    ["1 hr 15 min", "PT1H15M"],
+    ["60-70 min", null],
+    ["10-15 min", null],
+    ["No cooking", null],
+    ["about 20 min", null],
+    ["0 min", null],
+    ["", null],
+  ]) {
+    assert.equal(serverSchema.toIsoDuration(raw), expected, `server toIsoDuration(${raw})`);
+    assert.equal(clientSchema.toIsoDuration(raw), expected, `client toIsoDuration(${raw})`);
+  }
+
+  // 2. Seed-data sample contract verification (plus ambiguity omission & heading/empty step exclusion)
+  const sampleRecipe = {
+    slug: "p1-chhena-poda",
+    title: "Traditional Odia Chhena Poda",
+    summary: "Baked caramelised cottage cheese dessert.",
+    image: "/images/rec-chhena-poda.webp",
+    author: "AaharNest Kitchen",
+    created_at: "2026-12-04T16:57:38.604950+00:00",
+    updated_at: "2026-12-06T09:00:00Z",
+    prep: "20 min (plus soaking)",
+    cook: "60-70 min", // ambiguous range -> cookTime must be omitted
+    total: "75 min",
+    servings: "6",
+    category: "Sweets",
+    cuisine: "Odia",
+    ingredients: ["500g fresh chhena", "   ", "4 tbsp jaggery powder"],
+    steps: [
+      { type: "h", text: "Preparation Heading" }, // heading object -> excluded
+      "Knead chhena with jaggery until smooth.",
+      "   ", // whitespace -> excluded
+      { type: "step", text: "Bake slowly in a greased pan." },
+    ],
+    nutrition: [
+      { label: "Energy", value: "260 kcal" },
+      { label: "Protein", value: "9 g" },
+      { label: "Fibre", value: "1 g" },
+      { label: "Carbs", value: "34 g" },
+      { label: "InvalidMetric", value: "approx" },
+    ],
+  };
+
+  const srvLd = serverSchema.buildRecipeSchema({ recipe: sampleRecipe, origin: "https://aaharnest.com" });
+  const cliLd = JSON.parse(
+    JSON.stringify(clientSchema.buildRecipeSchema({ recipe: sampleRecipe, origin: "https://aaharnest.com" }))
+  );
+  assert.deepEqual(cliLd, srvLd);
+  assert.equal(srvLd.prepTime, "PT20M");
+  assert.equal(srvLd.cookTime, undefined);
+  assert.equal(srvLd.totalTime, "PT1H15M");
+  assert.equal(srvLd.recipeYield, "6");
+  assert.equal(srvLd.recipeCategory, "Sweets");
+  assert.equal(srvLd.recipeCuisine, "Odia");
+  assert.deepEqual(srvLd.author, { "@type": "Organization", name: "AaharNest Kitchen" });
+  assert.equal(srvLd.datePublished, "2026-12-04T16:57:38.604950+00:00");
+  assert.equal(srvLd.dateModified, "2026-12-06T09:00:00Z");
+  assert.deepEqual(srvLd.recipeIngredient, ["500g fresh chhena", "4 tbsp jaggery powder"]);
+  assert.deepEqual(srvLd.recipeInstructions, [
+    { "@type": "HowToStep", position: 1, text: "Knead chhena with jaggery until smooth." },
+    { "@type": "HowToStep", position: 2, text: "Bake slowly in a greased pan." },
+  ]);
+  assert.deepEqual(srvLd.nutrition, {
+    "@type": "NutritionInformation",
+    calories: "260 calories",
+    proteinContent: "9 g",
+    fiberContent: "1 g",
+    carbohydrateContent: "34 g",
+  });
+
+  // Minimal recipe with "No cooking" & missing optional fields must omit instead of fabricating
+  const minimalRecipe = {
+    slug: "p1-no-cook-chuda",
+    title: "Chuda Kadali",
+    summary: "Quick flattened rice bowl.",
+    cook: "No cooking",
+    nutrition: [{ label: "Energy", value: "unknown" }],
+    steps: [],
+    status: "PUBLISHED",
+  };
+  const minLd = serverSchema.buildRecipeSchema({ recipe: minimalRecipe, origin: "https://aaharnest.com" });
+  assert.equal(minLd.cookTime, undefined);
+  assert.equal(minLd.author, undefined);
+  assert.equal(minLd.datePublished, undefined);
+  assert.equal(minLd.nutrition, undefined);
+  assert.equal(minLd.recipeInstructions, undefined);
+
+  // 3. End-to-end SSR HTTP verification
+  const state = await createMockState();
+  await state.db.collection("recipes").insertOne({ ...sampleRecipe, status: "PUBLISHED" });
+  await state.db.collection("recipes").insertOne({
+    ...minimalRecipe,
+    slug: "p1-draft-recipe",
+    status: "DRAFT",
+  });
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    const res = await rawRequest(srv.baseUrl, "/en/recipes/p1-chhena-poda");
+    assert.equal(res.status, 200);
+    const blocks = extractJsonLdBlocks(res.body);
+    const recBlock = blocks.find((b) => b.parsed["@type"] === "Recipe")?.parsed;
+    assert.deepEqual(recBlock, srvLd);
+    assert.ok(blocks.some((b) => b.parsed["@type"] === "BreadcrumbList"));
+
+    const draftRes = await rawRequest(srv.baseUrl, "/en/recipes/p1-draft-recipe");
+    assert.equal(draftRes.status, 404);
+    assert.equal(extractJsonLdBlocks(draftRes.body).length, 0);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("P3 Phase 3 P1 (Task 3): Category CollectionPage + ItemList localize reviewed product URLs, exclude variants/drafts, and match client parity", async () => {
+  const serverSchema = require("../services/seo-schema");
+  const clientSchema = loadFrontendSeoSchemaExports();
+
+  const state = await createMockState();
+  await state.db.collection("categories").insertOne({
+    slug: "p1-millets-cat",
+    name: "P1 Millets",
+    note: "Heirloom Koraput grains.",
+    image: "/images/c-millets.webp",
+    status: "PUBLISHED",
+  });
+  const catProds = [
+    {
+      slug: "p1-ragi-hi",
+      name: "Finger Millet",
+      category: "p1-millets-cat",
+      price: 120,
+      mrp: 150,
+      stock: 10,
+      featured: true,
+      sales_count: 50,
+      status: "PUBLISHED",
+      i18n: { hi: { reviewed: true, name: "रागी", description: "शुद्ध रागी।" } },
+    },
+    {
+      slug: "p1-foxtail-en-only",
+      name: "Foxtail Millet",
+      category: "p1-millets-cat",
+      price: 140,
+      mrp: 160,
+      stock: 10,
+      featured: false,
+      sales_count: 20,
+      status: "PUBLISHED",
+      i18n: { hi: { reviewed: true, name: "नाम केवल" } }, // incomplete name-only Hindi -> must fall back to /en/
+    },
+    {
+      slug: "p1-hidden-noroute-variant",
+      name: "Pack Variant No Route",
+      category: "p1-millets-cat",
+      price: 200,
+      stock: 5,
+      has_detail_route: false,
+      status: "PUBLISHED",
+    },
+    {
+      slug: "p1-canonical-redirect-variant",
+      name: "Redirect Variant",
+      category: "p1-millets-cat",
+      price: 200,
+      stock: 5,
+      canonical_slug: "p1-ragi-hi",
+      status: "PUBLISHED",
+    },
+    {
+      slug: "p1-secondary-variant",
+      name: "Secondary Variant",
+      category: "p1-millets-cat",
+      price: 200,
+      stock: 5,
+      variant_primary: false,
+      status: "PUBLISHED",
+    },
+    {
+      slug: "p1-draft-millet",
+      name: "Draft Millet",
+      category: "p1-millets-cat",
+      price: 180,
+      stock: 5,
+      status: "DRAFT",
+    },
+  ];
+  for (const prod of catProds) {
+    await state.db.collection("products").insertOne(prod);
+  }
+
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    // 1. /hi/categories/p1-millets-cat uses /hi/product/... for reviewed Hindi & /en/product/... for unreviewed
+    const hiCatRes = await rawRequest(srv.baseUrl, "/hi/categories/p1-millets-cat");
+    assert.equal(hiCatRes.status, 200);
+    const hiBlocks = extractJsonLdBlocks(hiCatRes.body);
+    const colLd = hiBlocks.find((b) => b.parsed["@type"] === "CollectionPage")?.parsed;
+    assert.ok(colLd);
+    assert.equal(colLd.url, "https://aaharnest.com/hi/categories/p1-millets-cat");
+    assert.equal(colLd.mainEntity["@type"], "ItemList");
+    assert.deepEqual(colLd.mainEntity.itemListElement, [
+      {
+        "@type": "ListItem",
+        position: 1,
+        url: "https://aaharnest.com/hi/product/p1-ragi-hi",
+        name: "रागी",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        url: "https://aaharnest.com/en/product/p1-foxtail-en-only",
+        name: "Foxtail Millet",
+      },
+    ]);
+    assert.ok(hiBlocks.some((b) => b.parsed["@type"] === "BreadcrumbList"));
+
+    // Verify client buildCategorySchema matches SSR identically even when given unfiltered list
+    const cliCol = JSON.parse(
+      JSON.stringify(
+        clientSchema.buildCategorySchema({
+          origin: "https://aaharnest.com",
+          lang: "hi",
+          category: { slug: "p1-millets-cat", name: "P1 Millets", note: "Heirloom Koraput grains." },
+          products: catProds.filter((p) => p.status === "PUBLISHED" && p.variant_primary !== false),
+          canonicalUrl: "https://aaharnest.com/hi/categories/p1-millets-cat",
+        })
+      )
+    );
+    assert.deepEqual(cliCol, colLd);
+
+    // 2. Categories Index (/en/categories) matches shared Desktop/Mobile index title, desc & CollectionPage + BreadcrumbList
+    const idxRes = await rawRequest(srv.baseUrl, "/en/categories");
+    assert.equal(idxRes.status, 200);
+    assert.match(idxRes.body, /<title>Categories · AaharNest<\/title>/);
+    assert.ok(idxRes.body.includes(clientSchema.CATEGORIES_INDEX_DESCRIPTION));
+    const idxBlocks = extractJsonLdBlocks(idxRes.body);
+    const idxCol = idxBlocks.find((b) => b.parsed["@type"] === "CollectionPage")?.parsed;
+    assert.ok(idxCol);
+    assert.equal(idxCol.mainEntity["@type"], "ItemList");
+    assert.ok(idxCol.mainEntity.numberOfItems <= 30);
+    assert.ok(idxBlocks.some((b) => b.parsed["@type"] === "BreadcrumbList"));
+
+    const shopSrc = fs.readFileSync(path.resolve(__dirname, "../../frontend/src/pages/Shop.jsx"), "utf8");
+    const mobileCatSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../frontend/src/components/mobile/MobileCategories.jsx"),
+      "utf8"
+    );
+    assert.ok(shopSrc.includes("buildCategoriesIndexSeoArgs"));
+    assert.ok(mobileCatSrc.includes("buildCategoriesIndexSeoArgs"));
+    assert.ok(!shopSrc.includes("/en/product/${p.slug}"));
+  } finally {
+    await srv.close();
+  }
+});
+
+test("P3 Phase 3 P1 (Task 4 & 5): Article schema parity, unsafe image rejection, no fabricated author/date, and hydration SSR preservation", async () => {
+  const serverSchema = require("../services/seo-schema");
+  const clientSchema = loadFrontendSeoSchemaExports();
+
+  const fullArticle = {
+    slug: "p1-soaking-grains",
+    title: "Why We Soak Grains",
+    seo_title: "Soaking Heritage Grains — AaharNest",
+    summary: "Ancient soaking practice explained.",
+    image: "/images/hero-idli.webp",
+    author: "AaharNest Editorial Team",
+    created_at: "2026-10-01T00:00:00Z",
+    updated_at: "2026-11-15T12:00:00Z",
+    status: "PUBLISHED",
+    i18n: { hi: { reviewed: true, title: "अनाज भिगोना", summary: "संपूर्ण विवरण।" } },
+  };
+  const srvArtLd = serverSchema.buildArticleSchema({
+    article: fullArticle,
+    origin: "https://aaharnest.com",
+    canonicalUrl: "https://aaharnest.com/hi/articles/p1-soaking-grains",
+  });
+  const cliArtLd = JSON.parse(
+    JSON.stringify(
+      clientSchema.buildArticleSchema({
+        article: fullArticle,
+        origin: "https://aaharnest.com",
+        canonicalUrl: "https://aaharnest.com/hi/articles/p1-soaking-grains",
+      })
+    )
+  );
+  assert.deepEqual(cliArtLd, srvArtLd);
+  assert.equal(srvArtLd.headline, "Soaking Heritage Grains — AaharNest");
+  assert.equal(srvArtLd.image, "https://aaharnest.com/images/dish-idli.webp");
+  assert.deepEqual(srvArtLd.author, { "@type": "Organization", name: "AaharNest Editorial Team" });
+  assert.equal(srvArtLd.publisher.logo.url, "https://aaharnest.com/icon-512.png");
+  assert.equal(srvArtLd.mainEntityOfPage, "https://aaharnest.com/hi/articles/p1-soaking-grains");
+
+  // Unsafe image URL and missing author/dates must be omitted cleanly without fabrication
+  const unsafeArticle = {
+    slug: "p1-unsafe-img-article",
+    title: "Minimal Safe Article",
+    summary: "Clean summary.",
+    image: "javascript:alert(1)",
+  };
+  const unsafeArtLd = serverSchema.buildArticleSchema({
+    article: unsafeArticle,
+    origin: "https://aaharnest.com",
+    canonicalUrl: "https://aaharnest.com/en/articles/p1-unsafe-img-article",
+  });
+  assert.equal(unsafeArtLd.image, undefined);
+  assert.equal(unsafeArtLd.author, undefined);
+  assert.equal(unsafeArtLd.datePublished, undefined);
+  assert.equal(unsafeArtLd.dateModified, undefined);
+
+  // SSR integration check + draft exclusion + useSEO async SSR preservation check
+  const state = await createMockState();
+  await state.db.collection("articles").insertOne(fullArticle);
+  await state.db.collection("articles").insertOne({
+    slug: "p1-draft-article",
+    title: "Draft Article",
+    summary: "Hidden.",
+    status: "DRAFT",
+  });
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    const hiRes = await rawRequest(srv.baseUrl, "/hi/articles/p1-soaking-grains");
+    assert.equal(hiRes.status, 200);
+    const hiArtLd = extractJsonLdBlocks(hiRes.body).find((b) => b.parsed["@type"] === "Article")?.parsed;
+    assert.deepEqual(hiArtLd, srvArtLd);
+
+    const draftRes = await rawRequest(srv.baseUrl, "/en/articles/p1-draft-article");
+    assert.equal(draftRes.status, 404);
+    assert.equal(extractJsonLdBlocks(draftRes.body).length, 0);
+
+    const commonSrc = fs.readFileSync(path.resolve(__dirname, "../../frontend/src/components/common.jsx"), "utf8");
+    assert.ok(commonSrc.includes("if (!title && !description && !blocks.length && !noindex) return;"));
   } finally {
     await srv.close();
   }

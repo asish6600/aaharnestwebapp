@@ -4,8 +4,11 @@ import {
   TreePalm, CookingPot, Leaf, Gift, BadgeCheck, Users, Truck,
 } from "lucide-react";
 import api from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { useSiteOrigin } from "@/lib/siteOrigin";
 import { LangLink } from "@/components/LangLink";
 import { useSEO } from "@/components/common";
+import { buildCategoriesIndexSeoArgs } from "@/lib/seoSchema";
 
 /* One unique, category-accurate photo per category (dry staples only). */
 const CARD_ART = {
@@ -106,9 +109,11 @@ function FeaturedBanner({ items }) {
 
 /* Mobile Categories page (< md) — "Nature-Tech Premium". Desktop keeps its grid. */
 export function MobileCategories() {
+  const { lang } = useI18n();
+  const origin = useSiteOrigin();
   const [data, setData] = useState(null);
   const [filter, setFilter] = useState("all");
-  useSEO({ title: "Categories · AaharNest", description: "Explore authentic foods from Odisha's rich heritage — millets, dals, spices, oils, flours and more." });
+  useSEO(buildCategoriesIndexSeoArgs({ categories: data?.categories, origin, lang }));
   useEffect(() => { api.get("/categories").then((r) => setData(r.data)).catch(() => setData({ categories: [], featured: [] })); }, []);
 
   const cats = useMemo(() => data?.categories || [], [data]);

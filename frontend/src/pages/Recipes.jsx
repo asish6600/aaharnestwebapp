@@ -7,6 +7,7 @@ import api, { apiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Container, Section, SectionHeading, GridSkeleton, PageLoader, useSEO, GreenBtn, OutlineBtn } from "@/components/common";
 import { useSiteOrigin } from "@/lib/siteOrigin";
+import { buildRecipeSchema } from "@/lib/seoSchema";
 import { RecipeCard, ProductCard } from "@/components/cards";
 import { LangLink, useLangNavigate } from "@/components/LangLink";
 
@@ -245,9 +246,7 @@ export function RecipeDetail() {
     api.get("/me/saved-recipes").then((r) => setSaved(r.data.saved.some((x) => x.slug === slug))).catch(() => {});
   }, [slug, isAuthed]);
   const recipeLangs = Array.isArray(d?.langs) && d.langs.length ? d.langs : ["en"];
-  const recipeImg = d?.recipe?.image
-    ? (/^https?:\/\//i.test(d.recipe.image) ? d.recipe.image : `${origin}${d.recipe.image}`)
-    : undefined;
+  const recipeNoindex = Boolean(d?.recipe?.seo?.noindex);
   useSEO(
     d === false
       ? { title: "Recipe not found · AaharNest", noindex: true }
@@ -257,8 +256,14 @@ export function RecipeDetail() {
             description: d.recipe.seo?.meta_description || d.recipe.summary,
             image: d.recipe.image,
             type: "article",
-            langs: recipeLangs,
-            jsonLd: { "@context": "https://schema.org", "@type": "Recipe", name: d.recipe.title, image: recipeImg, description: d.recipe.summary, recipeIngredient: d.recipe.ingredients, totalTime: d.recipe.total },
+            noindex: recipeNoindex,
+            langs: recipeNoindex ? [] : recipeLangs,
+            jsonLd: buildRecipeSchema({ recipe: d.recipe, origin }),
+            breadcrumbs: [
+              { name: "Home", path: "" },
+              { name: "Recipes", path: "/recipes" },
+              { name: d.recipe.title, path: `/recipes/${encodeURIComponent(d.recipe.slug || slug)}` },
+            ],
           }
         : {}
   );

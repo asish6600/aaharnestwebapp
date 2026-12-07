@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useSiteOrigin } from "@/lib/siteOrigin";
+import { sanitizeImageUrl } from "@/lib/seoSchema";
 
 export function Container({ className = "", children }) {
   return <div className={`mx-auto w-full max-w-shell px-4 sm:px-6 lg:px-10 2xl:px-14 ${className}`}>{children}</div>;
@@ -87,6 +88,11 @@ export function useSEO({ title, description, jsonLd, image, noindex = false, bre
     const lang = SEO_LANGS.includes(parts[0]) ? parts[0] : "en";
     const rest = SEO_LANGS.includes(parts[0]) ? parts.slice(1) : parts;
     const path = rest.length ? `/${rest.join("/")}` : "";
+    // Preserve SSR head tags & JSON-LD while detail page data is still loading asynchronously.
+    const jsonLdItems = Array.isArray(jsonLd) ? jsonLd : [jsonLd];
+    const blocks = [...jsonLdItems, breadcrumbs?.length && { "@context": "https://schema.org", "@type": "BreadcrumbList",
+      itemListElement: breadcrumbs.map((b, i) => ({ "@type": "ListItem", position: i + 1, name: b.name, item: `${origin}/${lang}${b.path}` })) }].filter(Boolean);
+    if (!title && !description && !blocks.length && !noindex) return;
     // Language versions without reviewed content canonicalise to English and are left out of hreflang.
     const canonical = `${origin}/${langs.includes(lang) ? lang : "en"}${path}`;
     const fullTitle = title ? (title.includes("AaharNest") ? title : `${title} · AaharNest`) : null;
@@ -109,16 +115,13 @@ export function useSEO({ title, description, jsonLd, image, noindex = false, bre
       const l = document.createElement("link"); l.rel = "alternate"; l.hreflang = h === "or" ? "or" : h; l.dataset.seoHreflang = "1";
       l.href = `${origin}/${h === "x-default" ? "en" : h}${path}`; document.head.appendChild(l);
     });
-    const img = image ? (image.startsWith("http") ? image : origin + image) : `${origin}/og.jpg`;
+    const img = sanitizeImageUrl(image, origin);
     if (fullTitle) { metaTag("property", "og:title", fullTitle); metaTag("name", "twitter:title", fullTitle); }
     if (description) { metaTag("property", "og:description", description); metaTag("name", "twitter:description", description); }
     metaTag("property", "og:url", canonical); metaTag("property", "og:type", type); metaTag("property", "og:image", img);
     metaTag("property", "og:site_name", "AaharNest"); metaTag("property", "og:locale", OG_LOCALE[lang] || "en_IN");
     metaTag("name", "twitter:card", "summary_large_image"); metaTag("name", "twitter:image", img);
     const scripts = [];
-    const jsonLdItems = Array.isArray(jsonLd) ? jsonLd : [jsonLd];
-    const blocks = [...jsonLdItems, breadcrumbs?.length && { "@context": "https://schema.org", "@type": "BreadcrumbList",
-      itemListElement: breadcrumbs.map((b, i) => ({ "@type": "ListItem", position: i + 1, name: b.name, item: `${origin}/${lang}${b.path}` })) }].filter(Boolean);
     if (title || blocks.length) {
       document.head.querySelectorAll('script[data-ssr-seo-ld="1"]').forEach((sc) => sc.remove());
     }
