@@ -228,6 +228,7 @@ function priceCartItems(items, findProductBySlug, { donationAmount = 0, now = ne
           price: p.price,
           qty: q,
           image: p.image,
+          image_set: p.image_set,
           in_stock: inStock,
         });
         total += p.price * q;
@@ -247,6 +248,7 @@ function priceCartItems(items, findProductBySlug, { donationAmount = 0, now = ne
         sku: "CUSTOM-COMBO",
         qty: boxQty,
         image: members[0].image,
+        image_set: members[0].image_set,
         pack_size: `${count} items`,
         line_total: price * boxQty,
         stock: ok ? 99 : 0,
@@ -275,6 +277,7 @@ function priceCartItems(items, findProductBySlug, { donationAmount = 0, now = ne
       sku: p.sku || "",
       qty,
       image: p.image,
+      image_set: p.image_set,
       pack_size: p.pack_size,
       line_total: lineTotal,
       stock: avail,

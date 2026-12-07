@@ -102,6 +102,7 @@ frontend/node_modules/.cache/default-development/10.pack
 
 # AaharNest runtime data — never commit
 storage_data/
+server/storage/
 backend/storage_migration_report.json
 backend/assets/media/*.tmp
 frontend/build/

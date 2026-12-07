@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Leaf, ShieldCheck, Sprout, Truck, ChevronRight } from "lucide-react";
 import api from "@/lib/api";
 import { MediaImg } from "@/lib/media";
+import { ProductImg } from "@/components/ProductImg";
 import { LangLink } from "@/components/LangLink";
 
 /* Mobile-only (< md) home blocks matching the approved mobile reference.
@@ -38,7 +39,7 @@ export function MobileHero({ categories = [] }) {
       <section className="px-4 pt-3" data-testid="mobile-hero">
         <div className="relative h-[210px] overflow-hidden rounded-[20px] bg-[#203B2C]">
           {slides.map((p, k) => (
-            <MediaImg key={p.slug} src={p.image} alt={p.name} width="800" height="420" sizes="(max-width: 768px) 100vw, 480px" loading={k ? "lazy" : "eager"} fetchPriority={k === 0 ? "high" : undefined} decoding={k === 0 ? "sync" : "async"}
+            <ProductImg key={p.slug} p={p} alt={p.name} width="800" height="420" sizes="(max-width: 768px) 100vw, 480px" loading={k ? "lazy" : "eager"} fetchPriority={k === 0 ? "high" : undefined} decoding={k === 0 ? "sync" : "async"}
               className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${k === i ? "opacity-100" : "opacity-0"}`} />
           ))}
           <div className="absolute inset-0 bg-gradient-to-r from-[#174B36]/95 via-[#174B36]/70 to-transparent" />

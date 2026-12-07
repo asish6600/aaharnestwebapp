@@ -83,7 +83,7 @@ function FeaturedBanner({ items }) {
               className="relative block h-[250px] w-full shrink-0 snap-center min-[430px]:h-[270px]">
               {art
                 ? <img src={`/images/m/${art}-640.webp`} srcSet={`/images/m/${art}-640.webp 640w, /images/m/${art}-1080.webp 1080w`} sizes="92vw" alt="" loading={i ? "lazy" : "eager"} className="absolute inset-0 h-full w-full object-cover" />
-                : <img src={`/images/m/cc_${CARD_ART[c.slug] || "millets"}-400.webp`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+                : <img src={c.image || `/images/m/cc_${CARD_ART[c.slug] || "millets"}-400.webp`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
               <div className="absolute inset-0 bg-gradient-to-r from-[#073B29]/95 via-[#073B29]/65 to-transparent" />
               <div className="relative flex h-full max-w-[72%] flex-col justify-center p-5 pb-8">
                 <span className="w-fit rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-700 tracking-[0.16em] text-[#E8B547] backdrop-blur-sm">FEATURED CATEGORY</span>
@@ -162,7 +162,7 @@ export function MobileCategories() {
               <LangLink key={c.slug} to={`/categories/${c.slug}`} data-testid={`category-card-${c.slug}`}
                 className="group flex flex-col overflow-hidden rounded-[26px] border border-white bg-[#FFFDF7] p-2 shadow-[0_8px_24px_rgba(23,46,36,0.08)] transition-transform duration-200 active:scale-[0.97]">
                 <span className="block aspect-[5/4] overflow-hidden rounded-[20px] bg-[#F8F4EA]">
-                  <img src={art ? `/images/m/cc_${art}-400.webp` : c.image} alt={c.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-active:scale-105" />
+                  <img src={c.image || (art ? `/images/m/cc_${art}-400.webp` : "")} alt={c.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-active:scale-105" />
                 </span>
                 <span className="flex flex-1 items-center gap-2 px-1 pb-1 pt-2.5">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#DDE8D5]/70 text-[#174B36]"><Icon className="h-[18px] w-[18px]" strokeWidth={1.7} /></span>

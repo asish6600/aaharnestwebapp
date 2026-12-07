@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import api from "@/lib/api";
 import { useCart } from "@/context/CartContext";
 import { LangLink, useLangNavigate } from "@/components/LangLink";
+import { ProductImg } from "@/components/ProductImg";
 import { categoryIcon } from "@/lib/categoryIcons";
 
 /* Mobile-only (< md) "pocket pantry" showcase. Renders nothing on tablet/desktop.
@@ -57,7 +58,7 @@ function SwipeCard({ p, depth, onSwipe, onAdd }) {
       data-testid={top ? "mobile-swipe-card-top" : undefined}
     >
       <div className="relative h-full overflow-hidden rounded-[28px] border border-white/25 bg-white/10 shadow-[0_30px_60px_-20px_rgba(0,0,0,0.55)] backdrop-blur-xl">
-        <img src={p.image} alt={p.name} draggable={false} className="absolute inset-0 h-full w-full select-none object-cover" />
+        <ProductImg p={p} sizes="(max-width: 768px) 85vw, 360px" alt={p.name} draggable={false} className="absolute inset-0 h-full w-full select-none object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0b2a1d] via-[#0b2a1d]/40 to-transparent" />
         {top && <>
           <motion.span style={{ opacity: likeOp }} className="absolute left-5 top-6 rotate-[-12deg] rounded-xl border-2 border-amber px-3 py-1 text-sm font-800 uppercase tracking-widest text-amber">Add to bag</motion.span>
@@ -223,7 +224,7 @@ export default function MobileShowcase({ categories = [] }) {
               <motion.div key={p.slug} layout initial={{ opacity: 0, y: 24, rotate: -3 }} animate={{ opacity: 1, y: 0, rotate: 0 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ delay: k * 0.05 }}
                 className="w-40 shrink-0 snap-start">
                 <LangLink to={`/product/${p.slug}`} className="block overflow-hidden rounded-3xl border border-white/15 bg-white/[0.08] backdrop-blur-md active:scale-[0.98]" data-testid={`mobile-aisle-item-${p.slug}`}>
-                  <div className="aspect-square overflow-hidden"><img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover" /></div>
+                  <div className="aspect-square overflow-hidden"><ProductImg p={p} sizes="160px" alt={p.name} loading="lazy" className="h-full w-full object-cover" /></div>
                   <div className="p-3"><p className="line-clamp-2 text-sm font-600 leading-snug">{p.name}</p><p className="mt-1 text-sm font-800 text-amber">{inr(p.price)}</p></div>
                 </LangLink>
               </motion.div>

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, Upload, Loader2, Star, Eye, EyeOff } from "lucide-react";
+import { Plus, Pencil, Trash2, Upload, Loader2, Star, Eye, EyeOff, ArrowUp, ArrowDown, Minus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,9 +34,121 @@ function toPayload(p) {
 
 const BLANK = { name: "", category: "", subcategory: "", price: 0, mrp: 0, stock: 0, pack_size: "", image: "", short_description: "", description: "", status: "DRAFT", featured: false, is_new: true, sku: "" };
 
+function ComboBuilder({ items, discountPct, onChange }) {
+  const [pick, setPick] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const { data: candidates } = useQuery({
+    queryKey: ["studio", "combo-candidates"],
+    queryFn: () => sapi.get("/studio/products", { params: { page_size: 200, combos: false } }).then((r) => r.data.items || []),
+  });
+
+  const itemsKey = JSON.stringify(items || []);
+  useEffect(() => {
+    let active = true;
+    setBusy(true);
+    sapi
+      .post("/admin/combos/preview", { items: JSON.parse(itemsKey), discount_pct: Number(discountPct || 0) })
+      .then((r) => {
+        if (!active) return;
+        setPreview(r.data);
+        if (r.data.members?.length) {
+          const summary = r.data.members.map((m) => `${m.qty > 1 ? `${m.qty}× ` : ""}${m.name}${m.pack_size ? ` (${m.pack_size})` : ""}`).join(", ");
+          onChange({
+            items: r.data.members.map((m) => ({ slug: m.slug, qty: m.qty })),
+            discount_pct: r.data.discount_pct,
+            price: r.data.combo_price,
+            mrp: r.data.items_total,
+            net_quantity: summary,
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => active && setBusy(false));
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsKey, discountPct]);
+
+  const addMember = (slug) => {
+    if (!slug) return;
+    const next = [...(items || [])];
+    const ex = next.find((x) => x.slug === slug);
+    if (ex) ex.qty = Number(ex.qty || 1) + 1;
+    else next.push({ slug, qty: 1 });
+    onChange({ items: next });
+    setPick("");
+  };
+  const setQty = (slug, qty) => {
+    const q = Number(qty || 0);
+    const next = q <= 0 ? (items || []).filter((x) => x.slug !== slug) : (items || []).map((x) => (x.slug === slug ? { ...x, qty: q } : x));
+    onChange({ items: next });
+  };
+
+  return (
+    <div className="sm:col-span-2 rounded-xl border border-[#DCE5DE] bg-[#F8FAF7] p-4 space-y-3" data-testid="combo-builder">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[13.5px] font-semibold text-[#121E17]">Combo Box Contents &amp; Bundle Pricing</p>
+          <p className="text-[12px] text-[#6B7D72]">Select products to include and preview the bundle discount automatically.</p>
+        </div>
+        {busy && <Loader2 className="h-4 w-4 animate-spin text-[#1B4D3E]" />}
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="flex-1 min-w-[220px]">
+          <Field label="Add product">
+            <Select value={pick} onValueChange={addMember}>
+              <SelectTrigger data-testid="combo-add-select"><SelectValue placeholder="Pick a product to add" /></SelectTrigger>
+              <SelectContent className="max-h-72">
+                {(candidates || []).filter((c) => c.status === "PUBLISHED").map((c) => (
+                  <SelectItem key={c.slug} value={c.slug}>{c.name}{c.pack_size ? ` · ${c.pack_size}` : ""} · {inr(c.regular_price ?? c.price)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+        <div className="w-32">
+          <Field label="Bundle discount %">
+            <Input type="number" min={0} max={50} value={discountPct ?? 10} onChange={(e) => onChange({ discount_pct: Math.max(0, Math.min(50, Number(e.target.value || 0))) })} data-testid="combo-discount-input" />
+          </Field>
+        </div>
+      </div>
+      {(preview?.members || items || []).length > 0 ? (
+        <ul className="space-y-1.5" data-testid="combo-members-list">
+          {(preview?.members?.length ? preview.members : items || []).map((m) => (
+            <li key={m.slug} className="flex items-center justify-between gap-2 rounded-lg border border-[#E5EBE6] bg-white px-3 py-2 text-[13px]" data-testid={`combo-member-${m.slug}`}>
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold">{m.name || m.slug}</span>
+                {m.pack_size && <span className="ml-1.5 text-[12px] text-[#6B7D72]">({m.pack_size})</span>}
+                {m.line_total !== undefined && <span className="ml-2 text-[12px] text-[#4B5E53]">· {inr(m.line_total)}</span>}
+              </div>
+              <div className="flex items-center gap-1">
+                <Button type="button" size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => setQty(m.slug, Number(m.qty || 1) - 1)} data-testid={`combo-qty-dec-${m.slug}`}><Minus className="h-3 w-3" /></Button>
+                <span className="w-7 text-center font-semibold">{m.qty || 1}</span>
+                <Button type="button" size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => setQty(m.slug, Number(m.qty || 1) + 1)} data-testid={`combo-qty-inc-${m.slug}`}><Plus className="h-3 w-3" /></Button>
+                <Button type="button" size="sm" variant="ghost" className="h-7 w-7 p-0 text-[#B91C1C]" onClick={() => setQty(m.slug, 0)} data-testid={`combo-member-remove-${m.slug}`}><Trash2 className="h-3.5 w-3.5" /></Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-[12.5px] text-[#6B7D72]">No items added yet.</p>
+      )}
+      {preview && preview.members?.length > 0 && (
+        <div className="flex flex-wrap items-center gap-4 rounded-lg bg-[#EAF3EF] px-3 py-2 text-[13px] font-medium text-[#174B36]" data-testid="combo-pricing-preview">
+          <span>Items total (MRP): <b>{inr(preview.items_total)}</b></span>
+          <span>Combo price ({preview.discount_pct}% off): <b>{inr(preview.combo_price)}</b></span>
+          <span>Customer saves: <b>{inr(preview.savings)}</b></span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProductDialog({ open, onOpenChange, product, combo, onSaved }) {
   const isNew = !product?.slug;
-  const [f, setF] = useState(() => (product ? toPayload(product) : { ...BLANK, is_combo: !!combo, combo_items: [] }));
+  const [f, setF] = useState(() => (product ? toPayload(product) : { ...BLANK, category: combo ? "combos" : "", is_combo: !!combo, combo_items: [], combo_discount_pct: 10 }));
   const [busy, setBusy] = useState(false);
   const [upl, setUpl] = useState(false);
   const [pendingFile, setPendingFile] = useState(null);
@@ -123,6 +235,22 @@ function ProductDialog({ open, onOpenChange, product, combo, onSaved }) {
           </div>
           <div className="sm:col-span-2"><Field label="Short description"><Input value={f.short_description || ""} onChange={set("short_description")} data-testid="product-short-desc-input" /></Field></div>
           <div className="sm:col-span-2"><Field label="Description"><Textarea rows={4} value={f.description || ""} onChange={set("description")} data-testid="product-desc-input" /></Field></div>
+          {(combo || f.is_combo) && (
+            <ComboBuilder
+              items={f.combo_items || []}
+              discountPct={f.combo_discount_pct ?? 10}
+              onChange={(patch) =>
+                setF((x) => ({
+                  ...x,
+                  ...(patch.items !== undefined ? { combo_items: patch.items } : {}),
+                  ...(patch.discount_pct !== undefined ? { combo_discount_pct: patch.discount_pct } : {}),
+                  ...(patch.price !== undefined ? { price: patch.price } : {}),
+                  ...(patch.mrp !== undefined ? { mrp: patch.mrp } : {}),
+                  ...(patch.net_quantity !== undefined ? { net_quantity: patch.net_quantity } : {}),
+                }))
+              }
+            />
+          )}
           {!isNew && <div className="sm:col-span-2"><AliasEditor slug={product.slug} /></div>}
           {!isNew && <div className="sm:col-span-2"><LocalNamesEditor slug={product.slug} /></div>}
           <label className="flex items-center gap-2 text-[13px]"><Switch checked={!!f.featured} onCheckedChange={set("featured")} data-testid="product-featured-switch" />Featured on homepage</label>
@@ -396,36 +524,145 @@ export function Inventory() {
   );
 }
 
+function toIstLocal(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const istMs = d.getTime() + 330 * 60 * 1000;
+  return new Date(istMs).toISOString().slice(0, 16);
+}
+
+function fmtIst(iso) {
+  if (!iso) return "Always";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Always";
+  return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
 export function Deals() {
   const inv = useInvalidate();
-  const [add, setAdd] = useState(null);
+  const [modal, setModal] = useState(null);
   const [rm, setRm] = useState(null);
   const { data, isLoading, error } = useQuery({ queryKey: ["studio", "deals"], queryFn: () => sapi.get("/admin/deals").then((r) => r.data) });
   const act = async (fn, msg) => { try { await fn(); toast.success(msg); inv("deals", "dashboard", "products"); } catch (e) { toast.error(apiError(e)); } };
+
+  const openAdd = () => setModal({
+    mode: "add",
+    slug: "",
+    deal_discount: 15,
+    deal_badge: "Today's Deal",
+    deal_stock: "",
+    deal_start_at: "",
+    deal_end_at: "",
+  });
+
+  const openEdit = (p) => setModal({
+    mode: "edit",
+    slug: p.slug,
+    name: p.name,
+    regular_price: p.regular_price ?? p.price,
+    mrp: p.mrp,
+    deal_discount: p.deal_discount ?? "",
+    deal_price: p.deal?.price ?? p.deal_price ?? "",
+    deal_badge: p.deal_badge || "Today's Deal",
+    deal_stock: p.deal_stock ?? "",
+    deal_start_at: toIstLocal(p.deal_start_at),
+    deal_end_at: toIstLocal(p.deal_end_at),
+    clear_dates: false,
+    clear_stock: false,
+  });
+
+  const saveModal = async () => {
+    if (!modal) return;
+    if (modal.mode === "add") {
+      const payload = {
+        slug: modal.slug,
+        deal_discount: Number(modal.deal_discount),
+        deal_badge: modal.deal_badge,
+        deal_stock: modal.deal_stock === "" ? null : Number(modal.deal_stock),
+        deal_start_at: modal.deal_start_at || null,
+        deal_end_at: modal.deal_end_at || null,
+      };
+      await act(() => sapi.post("/admin/deals", payload), "Deal added");
+    } else {
+      const payload = {
+        deal_badge: modal.deal_badge,
+        deal_start_at: modal.clear_dates ? null : (modal.deal_start_at || null),
+        deal_end_at: modal.clear_dates ? null : (modal.deal_end_at || null),
+        clear_dates: !!modal.clear_dates,
+        clear_stock: modal.clear_stock || modal.deal_stock === "",
+        deal_stock: modal.clear_stock || modal.deal_stock === "" ? null : Number(modal.deal_stock),
+      };
+      if (modal.deal_discount !== "" && modal.deal_discount != null) payload.deal_discount = Number(modal.deal_discount);
+      else if (modal.deal_price !== "" && modal.deal_price != null) payload.deal_price = Number(modal.deal_price);
+      await act(() => sapi.put(`/admin/deals/${modal.slug}`, payload), "Deal updated");
+    }
+    setModal(null);
+  };
+
+  const move = (idx, dir) => {
+    const list = [...(data?.deals || [])];
+    const target = idx + dir;
+    if (target < 0 || target >= list.length) return;
+    const [item] = list.splice(idx, 1);
+    list.splice(target, 0, item);
+    act(() => sapi.put("/admin/deals/reorder", { slugs: list.map((x) => x.slug) }), "Deal order updated");
+  };
+
+  const dealsList = data?.deals || [];
   return (
     <>
-      <PageHeader overline="Merchandising" title="Today's Deals" desc="Deals are flags on existing products — the storefront Today's Deals section reads them directly."
-        actions={<Button className={btnPrimary} onClick={() => setAdd({ slug: "", deal_discount: 10 })} data-testid="deal-add-button"><Plus className="mr-1.5 h-4 w-4" />Add deal</Button>} />
+      <PageHeader overline="Merchandising" title="Today's Deals" desc="Deals control flash pricing, badges, optional caps and IST schedules on the storefront Today's Deals section."
+        actions={<Button className={btnPrimary} onClick={openAdd} data-testid="deal-add-button"><Plus className="mr-1.5 h-4 w-4" />Add deal</Button>} />
       <Panel>
-        <DataTable rowKey="slug" loading={isLoading} error={error && apiError(error)} rows={data?.deals} empty="No deals configured" emptyHint="Add a product to start a deal." testid="deals-table" columns={[
+        <DataTable rowKey="slug" loading={isLoading} error={error && apiError(error)} rows={dealsList} empty="No deals configured" emptyHint="Add a product to start a deal." testid="deals-table" columns={[
+          { key: "ord", label: "#", className: "w-20", render: (p) => {
+            const idx = dealsList.findIndex((x) => x.slug === p.slug);
+            return (
+              <div className="flex items-center gap-0.5">
+                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" disabled={idx <= 0} onClick={() => move(idx, -1)} title="Move up" data-testid={`deal-up-${p.slug}`}><ArrowUp className="h-3.5 w-3.5" /></Button>
+                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" disabled={idx === -1 || idx >= dealsList.length - 1} onClick={() => move(idx, 1)} title="Move down" data-testid={`deal-down-${p.slug}`}><ArrowDown className="h-3.5 w-3.5" /></Button>
+              </div>
+            );
+          } },
           { key: "img", label: "", render: (p) => thumb(p.image), className: "w-12" },
-          { key: "name", label: "Product", render: (p) => <span className="font-semibold">{p.name}</span> },
+          { key: "name", label: "Product", render: (p) => <div><div className="font-semibold">{p.name}</div><div className="text-[11.5px] text-[#6B7D72]">{p.deal_badge || "Today's Deal"}{p.deal_stock != null ? ` · Cap ${p.deal_stock}` : ""}</div></div> },
           { key: "price", label: "Deal price", render: (p) => <span><b>{inr(p.deal?.price ?? p.deal_price)}</b> <span className="text-[12px] text-[#6B7D72]">was {inr(p.regular_price)}</span></span> },
+          { key: "sched", label: "Schedule (IST)", render: (p) => <span className="text-[12px] text-[#4B5E53]">{p.deal_start_at || p.deal_end_at ? `${fmtIst(p.deal_start_at)} → ${fmtIst(p.deal_end_at)}` : "Always / Midnight IST"}</span> },
           { key: "st", label: "State", render: (p) => <Pill tone={p.deal?.live ? "success" : "neutral"}>{p.deal?.status || (p.deal_visible ? "visible" : "hidden")}</Pill> },
           { key: "vis", label: "Visible", render: (p) => <Switch checked={!!p.deal_visible} onCheckedChange={(v) => act(() => sapi.put(`/admin/deals/${p.slug}`, { deal_visible: v }), v ? "Deal shown" : "Deal hidden")} data-testid={`deal-visible-${p.slug}`} /> },
-          { key: "a", label: "", render: (p) => <Button size="sm" variant="ghost" onClick={() => setRm(p)} data-testid={`deal-remove-${p.slug}`}><Trash2 className="h-4 w-4 text-[#B91C1C]" /></Button> },
+          { key: "a", label: "", render: (p) => (
+            <div className="flex items-center gap-1">
+              <Button size="sm" variant="ghost" onClick={() => openEdit(p)} data-testid={`deal-edit-${p.slug}`}><Pencil className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" onClick={() => setRm(p)} data-testid={`deal-remove-${p.slug}`}><Trash2 className="h-4 w-4 text-[#B91C1C]" /></Button>
+            </div>
+          ) },
         ]} />
       </Panel>
-      <Dialog open={!!add} onOpenChange={(o) => !o && setAdd(null)}>
-        <DialogContent className="studio-root max-w-md" data-testid="deal-dialog">
-          <DialogHeader><DialogTitle className="st-serif">Add a deal</DialogTitle></DialogHeader>
-          {add && <div className="space-y-3">
-            <Field label="Product"><Select value={add.slug} onValueChange={(v) => setAdd({ ...add, slug: v })}><SelectTrigger data-testid="deal-product-select"><SelectValue placeholder="Choose a product" /></SelectTrigger>
-              <SelectContent>{data?.candidates?.map((c) => <SelectItem key={c.slug} value={c.slug}>{c.name} · {inr(c.price)}</SelectItem>)}</SelectContent></Select></Field>
-            <Field label="Discount %"><Input type="number" min={1} max={90} value={add.deal_discount} onChange={(e) => setAdd({ ...add, deal_discount: Number(e.target.value) })} data-testid="deal-discount-input" /></Field>
+      <Dialog open={!!modal} onOpenChange={(o) => !o && setModal(null)}>
+        <DialogContent className="studio-root max-w-lg" data-testid="deal-dialog">
+          <DialogHeader><DialogTitle className="st-serif">{modal?.mode === "edit" ? `Edit deal · ${modal.name}` : "Add a deal"}</DialogTitle></DialogHeader>
+          {modal && <div className="grid gap-3 sm:grid-cols-2">
+            {modal.mode === "add" && (
+              <div className="sm:col-span-2">
+                <Field label="Product">
+                  <Select value={modal.slug} onValueChange={(v) => setModal({ ...modal, slug: v })}>
+                    <SelectTrigger data-testid="deal-product-select"><SelectValue placeholder="Choose a product" /></SelectTrigger>
+                    <SelectContent className="max-h-72">{data?.candidates?.map((c) => <SelectItem key={c.slug} value={c.slug}>{c.name} · {inr(c.price)}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              </div>
+            )}
+            <Field label="Discount % (off MRP)"><Input type="number" min={1} max={90} value={modal.deal_discount} onChange={(e) => setModal({ ...modal, deal_discount: e.target.value })} data-testid="deal-discount-input" /></Field>
+            <Field label="Deal badge"><Input value={modal.deal_badge} onChange={(e) => setModal({ ...modal, deal_badge: e.target.value })} placeholder="Flash Deal" data-testid="deal-badge-input" /></Field>
+            <Field label="Deal stock cap" hint="Leave empty for unlimited"><Input type="number" min={0} value={modal.deal_stock} onChange={(e) => setModal({ ...modal, deal_stock: e.target.value, clear_stock: false })} placeholder="Unlimited" data-testid="deal-stock-input" /></Field>
+            <div className="flex items-end pb-1"><Button type="button" variant="outline" size="sm" onClick={() => setModal({ ...modal, deal_stock: "", clear_stock: true })} data-testid="deal-clear-stock">Clear stock cap</Button></div>
+            <Field label="Start time (IST)"><Input type="datetime-local" value={modal.deal_start_at} onChange={(e) => setModal({ ...modal, deal_start_at: e.target.value, clear_dates: false })} data-testid="deal-start-input" /></Field>
+            <Field label="End time (IST)"><Input type="datetime-local" value={modal.deal_end_at} onChange={(e) => setModal({ ...modal, deal_end_at: e.target.value, clear_dates: false })} data-testid="deal-end-input" /></Field>
+            <div className="sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => setModal({ ...modal, deal_start_at: "", deal_end_at: "", clear_dates: true })} data-testid="deal-clear-dates">Clear start/end dates</Button></div>
           </div>}
-          <DialogFooter><Button variant="outline" onClick={() => setAdd(null)}>Cancel</Button>
-            <Button className={btnPrimary} disabled={!add?.slug} onClick={() => act(() => sapi.post("/admin/deals", add), "Deal added").then(() => setAdd(null))} data-testid="deal-save">Add deal</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setModal(null)}>Cancel</Button>
+            <Button className={btnPrimary} disabled={modal?.mode === "add" && !modal?.slug} onClick={saveModal} data-testid="deal-save">{modal?.mode === "edit" ? "Save deal" : "Add deal"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <ConfirmDialog open={!!rm} onOpenChange={(o) => !o && setRm(null)} title={`End the deal on ${rm?.name}?`} description="The product stays in the catalogue at its regular price." confirmLabel="End deal" destructive

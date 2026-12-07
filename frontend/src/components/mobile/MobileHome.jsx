@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, ShieldCheck, FileText, HandHeart, Truck, Clock, Boxes, Wheat, Leaf, PackageCheck, Lock } from "lucide-react";
 import api, { inr } from "@/lib/api";
 import { LangLink } from "@/components/LangLink";
+import { ProductImg } from "@/components/ProductImg";
 import { MobileProductCard } from "@/components/mobile/MobileProductCard";
 import { recentSlugs } from "@/lib/recent";
 import { HomeFestivalBanner } from "@/components/festival/FestivalBanner";
@@ -170,7 +171,7 @@ export function MobileHome() {
                 <LangLink key={p.slug} to={`/product/${p.slug}`} data-testid={`mobile-combo-${p.slug}`}
                   className="w-[78%] max-w-[300px] shrink-0 snap-start overflow-hidden rounded-[20px] border border-[#E5E1D4] bg-white">
                   <span className="relative block aspect-[16/10] bg-[#F8F6EF]">
-                    <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+                    <ProductImg p={p} sizes="(max-width: 768px) 80vw, 300px" alt={p.name} loading="lazy" className="h-full w-full object-cover" />
                     <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[#174B36] px-2 py-0.5 text-[10px] font-700 uppercase text-white"><Boxes className="h-3 w-3" />{items.length} items</span>
                   </span>
                   <span className="block p-3.5">

@@ -241,6 +241,8 @@ export function ResetPassword() {
   const token = new URLSearchParams(useLocation().search).get("token") || "";
   const [pw, setPw] = useState("");
   const [code, setCode] = useState("");
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [ok, setOk] = useState(false);
@@ -248,8 +250,11 @@ export function ResetPassword() {
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setErr("");
-    try { await sapi.post("/studio/auth/password/reset", { token, new_password: pw, code }); setOk(true); }
-    catch (ex) { setErr(apiError(ex)); } finally { setBusy(false); }
+    try {
+      const payload = useRecovery ? { token, new_password: pw, recovery_code: recoveryCode } : { token, new_password: pw, code };
+      await sapi.post("/studio/auth/password/reset", payload);
+      setOk(true);
+    } catch (ex) { setErr(apiError(ex)); } finally { setBusy(false); }
   };
   return (
     <AuthFrame>
@@ -257,9 +262,16 @@ export function ResetPassword() {
         <div data-testid="reset-success"><Heading icon={CheckCircle2} title="Password updated" desc="All sessions were signed out. Sign in with your new password." /><Link to="/login" className="font-semibold text-[#1B4D3E] underline">Go to sign in</Link></div>
       ) : (
         <form onSubmit={submit} className="space-y-4" data-testid="reset-password-form">
-          <Heading icon={KeyRound} title="Reset your password" desc="For your security, you also need a code from your authenticator app." />
+          <Heading icon={KeyRound} title="Reset your password" desc="For your security, you also need a code from your authenticator app or a recovery code." />
           {f.el}
-          <Field label="Authenticator code"><OtpInput value={code} onChange={setCode} autoFocus={false} testid="reset-otp" /></Field>
+          {useRecovery ? (
+            <Field label="Recovery code"><Input value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} placeholder="XXXX-XXXX" className="st-mono h-11" data-testid="reset-recovery-code" /></Field>
+          ) : (
+            <Field label="Authenticator code"><OtpInput value={code} onChange={setCode} autoFocus={false} testid="reset-otp" /></Field>
+          )}
+          <button type="button" onClick={() => setUseRecovery((v) => !v)} className="text-[12.5px] font-semibold text-[#1B4D3E] underline" data-testid="reset-toggle-recovery">
+            {useRecovery ? "Use 6-digit authenticator code instead" : "Lost authenticator? Use a recovery code"}
+          </button>
           <Err msg={err} testid="reset-error" />
           <Button type="submit" disabled={busy || !f.ok || !token} className={`h-11 w-full ${btnPrimary}`} data-testid="reset-submit">Reset password</Button>
         </form>

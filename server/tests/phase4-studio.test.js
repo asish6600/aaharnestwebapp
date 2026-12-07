@@ -917,3 +917,248 @@ test("Operational Security: Initial Super Admin CLI provisioning, password rotat
     await srv.close();
   }
 });
+
+test("P1 Admin Studio Restoration: forgot/reset password, QR TOTP, combos preview, deals reorder & image pipeline", async () => {
+  const sharp = require("sharp");
+  const state = await createMockState();
+  const tempStorage = fs.mkdtempSync(path.join(os.tmpdir(), "aaharnest-p1-studio-"));
+  const sentEmails = [];
+  const emailTransport = async (msg) => {
+    sentEmails.push(msg);
+    return `mock-${sentEmails.length}`;
+  };
+  const srv = await startStudioServer({
+    dbState: state,
+    envOverrides: { STORAGE_LOCAL_ROOT: tempStorage },
+    emailTransport,
+  });
+
+  try {
+    await seedStaff(state.db, { email: "merchandiser@aaharnest.com", name: "Merch Lead", roles: ["product_manager"], password: "Merch!Strong#2026A" });
+    await seedStaff(state.db, { email: "supportp1@aaharnest.com", name: "Support P1", roles: ["customer_support"], password: "Support!Strong#2026B" });
+
+    // 1. Scannable QR SVG during TOTP enrollment
+    const merch = new StudioClient(srv.baseUrl);
+    await merch.req("GET", "/api/csrf");
+    await merch.req("POST", "/api/studio/auth/login", { body: { email: "merchandiser@aaharnest.com", password: "Merch!Strong#2026A" } });
+    const setupRes = await merch.req("POST", "/api/studio/auth/mfa/setup", { body: {} });
+    assert.equal(setupRes.status, 200);
+    assert.match(setupRes.data.qr_data_url, /^data:image\/svg\+xml;base64,/);
+    const decodedSvg = Buffer.from(setupRes.data.qr_data_url.split(",")[1], "base64").toString("utf8");
+    assert.match(decodedSvg, /<svg[^>]*>/);
+    assert.doesNotMatch(decodedSvg, /TOTP SETUP/);
+    assert.match(decodedSvg, /<path /);
+
+    const merchSecret = setupRes.data.secret;
+    const enableRes = await merch.req("POST", "/api/studio/auth/mfa/enable", { body: { code: computeTotp(merchSecret) } });
+    assert.equal(enableRes.status, 200);
+    assert.equal(enableRes.data.stage, "full");
+
+    const sup = new StudioClient(srv.baseUrl);
+    await sup.req("GET", "/api/csrf");
+    await sup.req("POST", "/api/studio/auth/login", { body: { email: "supportp1@aaharnest.com", password: "Support!Strong#2026B" } });
+    const supSetup = await sup.req("POST", "/api/studio/auth/mfa/setup", { body: {} });
+    await sup.req("POST", "/api/studio/auth/mfa/enable", { body: { code: computeTotp(supSetup.data.secret) } });
+
+    // 2. Staff password recovery & secure reset with TOTP verification + session invalidation
+    const anon = new StudioClient(srv.baseUrl);
+    await anon.req("GET", "/api/csrf");
+    const forgotUnknown = await anon.req("POST", "/api/studio/auth/password/forgot", { body: { email: "nobody@aaharnest.com" } });
+    assert.equal(forgotUnknown.status, 200);
+
+    const forgotOk = await anon.req("POST", "/api/studio/auth/password/forgot", { body: { email: "merchandiser@aaharnest.com" } });
+    assert.equal(forgotOk.status, 200);
+    const resetMail = sentEmails.find((m) => m.to === "merchandiser@aaharnest.com");
+    assert.ok(resetMail && resetMail.html.includes("/reset-password?token="));
+    const tokenMatch = resetMail.html.match(/token=([^"&<]+)/);
+    assert.ok(tokenMatch && tokenMatch[1].length >= 20);
+    const resetToken = decodeURIComponent(tokenMatch[1]);
+
+    // Missing / wrong TOTP fails closed
+    const resetBadTotp = await anon.req("POST", "/api/studio/auth/password/reset", {
+      body: { token: resetToken, new_password: "Merch!Rotated#2026Z", code: "000000" },
+    });
+    assert.equal(resetBadTotp.status, 400);
+
+    // Valid TOTP (offset +1 to avoid replay rejection) completes reset and invalidates old session
+    const resetGood = await anon.req("POST", "/api/studio/auth/password/reset", {
+      body: { token: resetToken, new_password: "Merch!Rotated#2026Z", code: computeTotp(merchSecret, { stepOffset: 1 }) },
+    });
+    assert.equal(resetGood.status, 200);
+
+    // Token cannot be reused
+    const replayToken = await anon.req("POST", "/api/studio/auth/password/reset", {
+      body: { token: resetToken, new_password: "Merch!Another#2026Y", code: computeTotp(merchSecret, { stepOffset: -1 }) },
+    });
+    assert.equal(replayToken.status, 400);
+
+    // Prior merch session invalidated -> 401
+    assert.equal((await merch.req("GET", "/api/studio/auth/me")).status, 401);
+
+    // Sign in with new password
+    await merch.req("GET", "/api/csrf");
+    assert.equal((await merch.req("POST", "/api/studio/auth/login", { body: { email: "merchandiser@aaharnest.com", password: "Merch!Strong#2026A" } })).status, 401);
+    const loginNew = await merch.req("POST", "/api/studio/auth/login", { body: { email: "merchandiser@aaharnest.com", password: "Merch!Rotated#2026Z" } });
+    assert.equal(loginNew.status, 200);
+    await state.db.collection("staff").updateOne({ email: "merchandiser@aaharnest.com" }, { $set: { mfa_used_codes: [] } });
+    assert.equal((await merch.req("POST", "/api/studio/auth/mfa/verify", { body: { code: computeTotp(merchSecret) } })).status, 200);
+
+    // 3. Combo preview + RBAC check
+    assert.equal((await sup.req("POST", "/api/admin/combos/preview", { body: { items: [{ slug: "organic-foxtail-millet", qty: 2 }], discount_pct: 10 } })).status, 403);
+    const previewRes = await merch.req("POST", "/api/admin/combos/preview", {
+      body: {
+        items: [
+          { slug: "organic-foxtail-millet", qty: 2 },
+          { slug: "organic-moong-dal", qty: 1 },
+        ],
+        discount_pct: 15,
+      },
+    });
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.data.members.length, 2);
+    assert.ok(previewRes.data.combo_price < previewRes.data.items_total);
+    assert.equal(previewRes.data.savings, previewRes.data.items_total - previewRes.data.combo_price);
+
+    // 4. Deals add, schedule/badge/stock update, and reorder
+    const addDeal = await merch.req("POST", "/api/admin/deals", {
+      body: {
+        slug: "organic-foxtail-millet",
+        deal_discount: 35,
+        deal_badge: "Harvest Flash",
+        deal_stock: 12,
+        deal_start_at: "2026-01-01T09:00",
+        deal_end_at: "2028-12-31T23:59",
+      },
+    });
+    assert.equal(addDeal.status, 200);
+    assert.equal(addDeal.data.deal.deal_badge, "Harvest Flash");
+    assert.equal(addDeal.data.deal.deal_stock, 12);
+
+    const editDeal = await merch.req("PUT", "/api/admin/deals/organic-foxtail-millet", {
+      body: { deal_badge: "Updated Badge", deal_stock: 5, clear_dates: true },
+    });
+    assert.equal(editDeal.status, 200);
+    assert.equal(editDeal.data.deal.deal_badge, "Updated Badge");
+    assert.equal(editDeal.data.deal.deal_stock, 5);
+    assert.equal(editDeal.data.deal.deal_start_at, null);
+
+    const reorderRes = await merch.req("PUT", "/api/admin/deals/reorder", {
+      body: { slugs: ["organic-foxtail-millet", "cold-pressed-sesame-oil"] },
+    });
+    assert.equal(reorderRes.status, 200);
+    const reorderedFox = await state.db.collection("products").findOne({ slug: "organic-foxtail-millet" });
+    assert.equal(reorderedFox.deal_order, 1);
+
+    // 5. Image pipeline: watermark config, upload -> duplicate detection -> private files -> regenerate -> restore-original -> approve -> replace -> reject -> batch regen
+    const wmUpd = await merch.req("PUT", "/api/studio/images/settings/watermark", {
+      body: { position: "top-left", scale: 1.2, opacity: 0.75 },
+    });
+    assert.equal(wmUpd.status, 200);
+    assert.equal(wmUpd.data.position, "top-left");
+    assert.equal(wmUpd.data.version, 2);
+
+    const wmBad = await merch.req("PUT", "/api/studio/images/settings/watermark", { body: { position: "center", scale: 1.0, opacity: 0.7 } });
+    assert.equal(wmBad.status, 400);
+
+    const realWebp1 = await sharp({ create: { width: 360, height: 360, channels: 3, background: { r: 30, g: 110, b: 60 } } }).webp().toBuffer();
+    const realWebp2 = await sharp({ create: { width: 360, height: 360, channels: 3, background: { r: 210, g: 140, b: 40 } } }).webp().toBuffer();
+    const boundary = "----P1Boundary";
+    const sendMultipart = async (clientObj, urlPath, fieldsObj, filesArr) => {
+      const chunks = [];
+      for (const [k, v] of Object.entries(fieldsObj || {})) {
+        chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
+      }
+      for (const f of filesArr) {
+        chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${f.field}"; filename="${f.filename}"\r\nContent-Type: ${f.mime}\r\n\r\n`));
+        chunks.push(f.data);
+        chunks.push(Buffer.from("\r\n"));
+      }
+      chunks.push(Buffer.from(`--${boundary}--\r\n`));
+      const cookieStr = Array.from(clientObj.cookies.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
+      const r = await fetch(`${srv.baseUrl}${urlPath}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": `multipart/form-data; boundary=${boundary}`,
+          Cookie: cookieStr,
+          "X-CSRF-Token": clientObj.cookies.get("an_csrf") || "",
+          "X-Studio-CSRF": clientObj.studioCsrf,
+        },
+        body: Buffer.concat(chunks),
+      });
+      return { status: r.status, data: await r.json() };
+    };
+
+    const foxBefore = await state.db.collection("products").findOne({ slug: "organic-foxtail-millet" });
+    const up1 = await sendMultipart(merch, "/api/studio/images/upload", { product_slug: "organic-foxtail-millet", as_primary: "true" }, [
+      { field: "files", filename: "foxtail.webp", mime: "image/webp", data: realWebp1 },
+    ]);
+    assert.equal(up1.status, 200);
+    assert.equal(up1.data.results[0].status, "queued");
+    const recId = up1.data.results[0].id;
+
+    // Live storefront image does NOT change until approved!
+    const foxStill = await state.db.collection("products").findOne({ slug: "organic-foxtail-millet" });
+    assert.equal(foxStill.image, foxBefore.image);
+
+    // Duplicate upload blocked unless allow_duplicate=true
+    const dupRes = await sendMultipart(merch, "/api/studio/images/upload", { product_slug: "organic-foxtail-millet" }, [
+      { field: "files", filename: "dup.webp", mime: "image/webp", data: realWebp1 },
+    ]);
+    assert.equal(dupRes.status, 200);
+    assert.equal(dupRes.data.results[0].status, "duplicate");
+
+    // Private original & enhanced accessible only to products.manage staff, blocked via public /api/files
+    const origPriv = await fetch(`${srv.baseUrl}/api/studio/images/${recId}/file/original`, {
+      headers: { Cookie: Array.from(merch.cookies.entries()).map(([k, v]) => `${k}=${v}`).join("; ") },
+    });
+    assert.equal(origPriv.status, 200);
+    await origPriv.body?.cancel();
+    assert.equal((await sup.req("GET", `/api/studio/images/${recId}/file/original`)).status, 403);
+    const pubPriv = await fetch(`${srv.baseUrl}/api/files/aaharnest/private/originals/${recId}.webp`);
+    assert.equal(pubPriv.status, 404);
+    await pubPriv.body?.cancel();
+
+    // Per-image watermark override, regenerate enhancement, restore original
+    assert.equal((await merch.req("POST", `/api/studio/images/${recId}/watermark`, { body: { position: "bottom-left", scale: 0.9 } })).status, 200);
+    assert.equal((await merch.req("POST", `/api/studio/images/${recId}/regenerate`, { body: {} })).status, 200);
+    assert.equal((await merch.req("POST", `/api/studio/images/${recId}/restore-original`, { body: {} })).status, 200);
+
+    const detAfter = await merch.req("GET", `/api/studio/images/${recId}`);
+    assert.equal(detAfter.status, 200);
+    assert.equal(detAfter.data.current_version, 4);
+    assert.equal(detAfter.data.original_path, undefined);
+
+    // Approve v4 -> updates product image & image_set
+    const appRes = await merch.req("POST", `/api/studio/images/${recId}/approve`, { body: { version: 4 } });
+    assert.equal(appRes.status, 200);
+    const foxPublished = await state.db.collection("products").findOne({ slug: "organic-foxtail-millet" });
+    assert.match(foxPublished.image, new RegExp(`/api/files/aaharnest/img/${recId}/v4/800\\.webp`));
+
+    // Replace photo -> enters review while v4 stays live; rejecting published image falls back cleanly
+    const repRes = await sendMultipart(merch, `/api/studio/images/${recId}/replace`, {}, [
+      { field: "file", filename: "new.webp", mime: "image/webp", data: realWebp2 },
+    ]);
+    assert.equal(repRes.status, 200);
+    assert.ok(repRes.data.id && repRes.data.id !== recId);
+    const rejRes = await merch.req("POST", `/api/studio/images/${recId}/reject`, { body: { reason: "Superseded QA test" } });
+    assert.equal(rejRes.status, 200);
+    const foxFallback = await state.db.collection("products").findOne({ slug: "organic-foxtail-millet" });
+    assert.equal(foxFallback.image, foxBefore.image);
+
+    // Approve replacement so we have 1 published record, then batch regenerate-watermarks
+    assert.equal((await merch.req("POST", `/api/studio/images/${repRes.data.id}/approve`, { body: {} })).status, 200);
+    const batchRes = await merch.req("POST", "/api/studio/images/regenerate-watermarks", { body: {} });
+    assert.equal(batchRes.status, 200);
+    assert.equal(batchRes.data.queued, 1);
+
+    // Audit chain intact across every P1 mutation
+    const { createStudioSecurity } = require("../security/studio-auth");
+    const sec = createStudioSecurity({ db: state.db, config: { trustedProxyHops: 0 }, client: state.client });
+    const verify = await sec.verifyAuditChain();
+    assert.equal(verify.intact, true);
+    assert.deepEqual(verify.broken_at, []);
+  } finally {
+    await srv.close();
+    fs.rmSync(tempStorage, { recursive: true, force: true });
+  }
+});

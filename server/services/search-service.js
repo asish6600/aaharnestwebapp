@@ -176,6 +176,7 @@ function createSearchService({ db }) {
       name: p.name,
       category: p.category,
       image: p.image,
+      image_set: Array.isArray(p.image_set) ? p.image_set : undefined,
       price: p.price,
     }));
   }

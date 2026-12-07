@@ -277,6 +277,23 @@ class MockCollection {
     return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0 };
   }
 
+  async replaceOne(filter, replacement, opts = {}) {
+    const idx = this.docs.findIndex((d) => matches(d, filter));
+    const clean = structuredClone(replacement);
+    delete clean._id;
+    if (idx === -1) {
+      if (!opts.upsert) return { matchedCount: 0, modifiedCount: 0, upsertedCount: 0 };
+      const inserted = { _id: crypto.randomUUID(), ...clean };
+      this._checkUnique(inserted);
+      this.docs.push(inserted);
+      return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1, upsertedId: inserted._id };
+    }
+    const nextDoc = { _id: this.docs[idx]._id, ...clean };
+    this._checkUnique(nextDoc, idx);
+    this.docs[idx] = nextDoc;
+    return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0 };
+  }
+
   async updateMany(filter, update) {
     let modified = 0;
     for (let i = 0; i < this.docs.length; i++) {

@@ -2,15 +2,18 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("http");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { createApp } = require("../app");
 const { loadConfig, ROOT_DIR } = require("../config/env");
 const { loadSeedData } = require("../migrations/seed");
 const { createRateLimiterStore } = require("../security/rate-limit");
 const { createMockState } = require("./helpers/mock-db");
+const { computeDhash, hammingHex64, inspectImage, applyClassicEnhancement } = require("../services/image-pipeline");
+const { runBrandPhotoImport, assertSafeTargetDatabase } = require("../scripts/import-brand-photos");
 
-async function startQaServer({ dbState } = {}) {
-  const config = loadConfig({ APP_ENV: "test", TRUSTED_PROXY_HOPS: "0" });
+async function startQaServer({ dbState, configOverrides = {} } = {}) {
+  const config = loadConfig({ APP_ENV: "test", TRUSTED_PROXY_HOPS: "0", ...configOverrides });
   const app = createApp({
     config,
     getDbState: () => dbState,
@@ -118,5 +121,133 @@ test("QA-01/QA-02 regression: existing assets & WebP media return 200, missing a
     }
   } finally {
     await srv.close();
+  }
+});
+
+test("P0 safety guard rejects production database or APP_ENV=production", () => {
+  assert.throws(
+    () => assertSafeTargetDatabase({ appEnv: "production" }, { databaseName: "aaharnest_staging" }),
+    /production/i
+  );
+  assert.throws(
+    () => assertSafeTargetDatabase({ appEnv: "staging" }, { databaseName: "aaharnest" }),
+    /production/i
+  );
+  assert.throws(
+    () => assertSafeTargetDatabase({ appEnv: "test" }, { databaseName: "random_db" }),
+    /unexpected database/i
+  );
+});
+
+test("P0 brand photo assets integrity: 112 brand_photos/*.webp, 15 mobile category tiles, and 121 legacy JPEGs intact", async () => {
+  const generatedPath = path.join(ROOT_DIR, "backend", "assets", "brand_photos", "generated.tsv");
+  const rows = fs
+    .readFileSync(generatedPath, "utf8")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  assert.equal(rows.length, 112);
+
+  for (const row of rows) {
+    const [slug] = row.split("\t");
+    const file = path.join(ROOT_DIR, "backend", "assets", "brand_photos", `${slug}.webp`);
+    assert.ok(fs.existsSync(file), `Missing brand photo for ${slug}`);
+    const stat = fs.statSync(file);
+    assert.ok(stat.size > 5000, `Suspiciously small image for ${slug}: ${stat.size}`);
+  }
+
+  const legacyJpegs = fs.readdirSync(path.join(ROOT_DIR, "backend", "assets", "media")).filter((f) => f.endsWith(".jpeg"));
+  assert.equal(legacyJpegs.length, 121);
+  const mobileTiles = fs.readdirSync(path.join(ROOT_DIR, "frontend", "public", "images", "m")).filter((f) => f.startsWith("cc_") && f.endsWith(".webp"));
+  assert.equal(mobileTiles.length, 15);
+
+  const sampleBuf = fs.readFileSync(path.join(ROOT_DIR, "backend", "assets", "brand_photos", "cold-pressed-sesame-oil.webp"));
+  const info = await inspectImage(sampleBuf);
+  assert.equal(info.width, 1024);
+  assert.equal(info.height, 1024);
+  const d1 = await computeDhash(sampleBuf);
+  const enhanced = await applyClassicEnhancement(sampleBuf);
+  const d2 = await computeDhash(enhanced);
+  assert.ok(hammingHex64(d1, d2) <= 10, "Enhancement should preserve perceptual structure");
+});
+
+test("P0 brand photo importer populates 112 SKUs, 15 categories, banner, serves /api/files, is idempotent, and supports rollback", async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "an-p0-assets-"));
+  const state = await createMockState();
+  state.db.databaseName = "aaharnest_test";
+  const cfg = loadConfig({ APP_ENV: "test", STORAGE_LOCAL_ROOT: tempRoot, TRUSTED_PROXY_HOPS: "0" });
+
+  try {
+    const dry = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "dry-run" });
+    assert.equal(dry.summary.source_rows, 112);
+    assert.equal(dry.summary.imported_or_updated_records, 0);
+    assert.equal(dry.products.filter((x) => x.action === "import_and_publish").length, 112);
+    assert.equal(dry.summary.missing_source_files.length, 0);
+    assert.equal(dry.summary.missing_products.length, 0);
+    assert.equal(await state.db.collection("product_images").countDocuments(), 0);
+
+    const first = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "apply" });
+    assert.equal(first.summary.imported_or_updated_records, 112);
+    assert.equal(first.summary.reused_idempotent_records, 0);
+    assert.equal(first.summary.products_image_changed, 112);
+    assert.equal(first.summary.verified_count, 112);
+    assert.equal(first.summary.categories_remapped.length, 15);
+    assert.equal(await state.db.collection("product_images").countDocuments({ status: "published", source: "brand-photo-2026" }), 112);
+
+    // Every product has unique primary URL, non-empty image_set, and preserved legacy_images
+    const allProds = await state.db.collection("products").find({}).toArray();
+    const imgSet = new Set(allProds.map((p) => p.image));
+    assert.equal(allProds.length, 112);
+    assert.equal(imgSet.size, 112, "All 112 SKUs must resolve to distinct product images");
+    for (const p of allProds) {
+      assert.match(p.image, /^\/api\/files\/aaharnest\/img\/[a-f0-9]+\/v1\/800\.webp$/);
+      assert.ok(p.legacy_images?.image, `${p.slug} must preserve legacy_images.image`);
+      assert.ok(p.image_set?.[0]?.["160_webp"]);
+      assert.ok(p.image_set?.[0]?.["400_webp"]);
+      assert.ok(p.image_set?.[0]?.["800_webp"]);
+      assert.ok(p.image_set?.[0]?.["1200_webp"]);
+      assert.ok(p.image_set?.[0]?.["400_avif"]);
+      assert.ok(p.image_set?.[0]?.["800_avif"]);
+      assert.ok(p.image_set?.[0]?.["1200_jpg"]);
+      assert.ok(p.image_set?.[0]?.["l1200_webp"]);
+    }
+
+    // Serve derivative + test search suggest + cart image_set over HTTP
+    const srv = await startQaServer({ dbState: state, configOverrides: { STORAGE_LOCAL_ROOT: tempRoot } });
+    try {
+      const sesameRes = await fetch(`${srv.baseUrl}/api/products/cold-pressed-sesame-oil`);
+      assert.equal(sesameRes.status, 200);
+      const sesameJson = await sesameRes.json();
+      assert.ok(sesameJson.product.image_set?.[0]?.["800_webp"]);
+
+      const fileRes = await fetch(`${srv.baseUrl}${sesameJson.product.image_set[0]["400_avif"]}`);
+      assert.equal(fileRes.status, 200);
+      assert.match(fileRes.headers.get("content-type") || "", /^image\/avif/);
+      await fileRes.body?.cancel();
+
+      const suggestRes = await fetch(`${srv.baseUrl}/api/search/suggest?q=sesame`);
+      assert.equal(suggestRes.status, 200);
+      const suggestJson = await suggestRes.json();
+      assert.ok(suggestJson.suggestions?.[0]?.image_set?.[0]?.["160_webp"]);
+    } finally {
+      await srv.close();
+    }
+
+    // Idempotent second run changes 0 records and reuses all 112
+    const second = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "apply" });
+    assert.equal(second.summary.imported_or_updated_records, 0);
+    assert.equal(second.summary.reused_idempotent_records, 112);
+    assert.equal(second.summary.products_image_changed, 0);
+
+    // Rollback restores legacy_images cleanly, then re-apply restores P0 branded state
+    const rolled = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "rollback" });
+    assert.equal(rolled.restoredProducts, 112);
+    const sesameRolled = await state.db.collection("products").findOne({ slug: "cold-pressed-sesame-oil" });
+    assert.match(sesameRolled.image, /^\/api\/media\//);
+
+    const reapplied = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "apply" });
+    assert.equal(reapplied.summary.products_image_changed, 112);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });

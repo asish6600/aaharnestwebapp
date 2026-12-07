@@ -11,9 +11,10 @@ const {
   generateBase32Secret,
   verifyTotpCode,
   qrSvgDataUrl,
+  hashToken,
 } = require("../security/studio-auth");
 
-function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpayService = null }) {
+function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpayService = null, emailService = null }) {
   const router = express.Router();
   const hops = config.trustedProxyHops;
 
@@ -115,7 +116,7 @@ function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpaySe
         const issuer = encodeURIComponent("AaharNest Admin Studio");
         const label = encodeURIComponent(`AaharNest Admin Studio:${req.staff.email}`);
         const uri = `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}`;
-        return res.json({ secret, otpauth_uri: uri, qr_data_url: qrSvgDataUrl(uri) });
+        return res.json({ secret, otpauth_uri: uri, qr_data_url: await qrSvgDataUrl(uri) });
       } catch (err) {
         return next(err);
       }
@@ -237,6 +238,109 @@ function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpaySe
       }
     }
   );
+
+  // ---------------- PASSWORD RECOVERY & RESET ----------------
+  router.post("/studio/auth/password/forgot", async (req, res, next) => {
+    try {
+      const ip = clientIp(req, hops);
+      if (!rateLimiter.check(`studio-forgot:${ip}`, 5, 900)) {
+        return res.status(429).json({ detail: "Too many password reset requests. Please try again later." });
+      }
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      if (!email || !email.includes("@")) {
+        return res.status(400).json({ detail: "Enter a valid staff email address." });
+      }
+      const staff = await db.collection("staff").findOne({ email, status: "ACTIVE" }, { projection: { _id: 0 } });
+      if (staff) {
+        const token = crypto.randomBytes(32).toString("base64url");
+        const nowDate = new Date();
+        await db.collection("staff_reset_tokens").deleteMany({ staff_id: staff.id });
+        await db.collection("staff_reset_tokens").insertOne({
+          token_hash: hashToken(token),
+          staff_id: staff.id,
+          created_at: nowDate.toISOString(),
+          expires_at: new Date(nowDate.getTime() + 30 * 60 * 1000),
+        });
+        const reqOrigin = config.publicOrigin || `${req.protocol}://${req.get("host") || "127.0.0.1:3000"}`;
+        const base = String(process.env.ADMIN_APP_URL || `${reqOrigin}/studio`).replace(/\/+$/, "");
+        const link = `${base}/reset-password?token=${encodeURIComponent(token)}`;
+        if (emailService && typeof emailService.sendEmail === "function") {
+          await emailService
+            .sendEmail({
+              to: email,
+              subject: "Reset your AaharNest Admin Studio password",
+              html:
+                `<p>A password reset was requested for your AaharNest Admin Studio account.</p>` +
+                `<p><a href="${link}">Reset password</a> (valid for 30 minutes). You will also need your authenticator or recovery code.</p>` +
+                `<p>If you did not request this, ignore this email and contact your Super Admin.</p>`,
+            })
+            .catch(() => {});
+        }
+        await studioSec.audit("auth.password_reset_requested", { actor: staff, req });
+      }
+      return res.json({ status: "ok", message: "If that staff account exists, a reset link has been emailed." });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.post("/studio/auth/password/reset", async (req, res, next) => {
+    try {
+      const ip = clientIp(req, hops);
+      if (!rateLimiter.check(`studio-reset:${ip}`, 8, 900)) {
+        return res.status(429).json({ detail: "Too many reset attempts. Please try again later." });
+      }
+      const token = String(req.body?.token || "").trim();
+      const newPassword = String(req.body?.new_password || "");
+      const code = String(req.body?.code || "").trim();
+      const recoveryCode = String(req.body?.recovery_code || "").trim();
+
+      if (token.length < 20 || token.length > 200) {
+        return res.status(400).json({ detail: "This reset link is invalid or has expired." });
+      }
+      const rec = await db.collection("staff_reset_tokens").findOne({ token_hash: hashToken(token) }, { projection: { _id: 0 } });
+      if (!rec || new Date(rec.expires_at).getTime() <= Date.now()) {
+        return res.status(400).json({ detail: "This reset link is invalid or has expired." });
+      }
+      const staff = await db.collection("staff").findOne({ id: rec.staff_id, status: "ACTIVE" }, { projection: { _id: 0 } });
+      if (!staff) {
+        return res.status(400).json({ detail: "This reset link is invalid or has expired." });
+      }
+      if (staff.mfa_enabled) {
+        const mfaOk =
+          (code && (await studioSec.consumeTotp(staff, code))) ||
+          (recoveryCode && (await studioSec.consumeRecoveryCode(staff, recoveryCode)));
+        if (!mfaOk) {
+          await studioSec.audit("auth.password_reset_failed", { actor: staff, req, outcome: "failure" });
+          return res.status(400).json({ detail: "Enter a valid authenticator or recovery code." });
+        }
+      }
+      const probs = passwordProblems(newPassword, staff.email);
+      if (probs.length) {
+        return res.status(400).json({ detail: `Password must have ${probs.join(", ")}.` });
+      }
+      const nowIso = new Date().toISOString();
+      await db.collection("staff").updateOne(
+        { id: staff.id },
+        {
+          $set: {
+            password_hash: await hashPassword(newPassword),
+            must_change_password: false,
+            failed_logins: 0,
+            locked_until: null,
+            password_changed_at: nowIso,
+            updated_at: nowIso,
+          },
+        }
+      );
+      await db.collection("staff_reset_tokens").deleteMany({ staff_id: staff.id });
+      await db.collection("staff_sessions").deleteMany({ staff_id: staff.id });
+      await studioSec.audit("auth.password_reset", { actor: staff, req, targetType: "staff", targetId: staff.id });
+      return res.json({ status: "ok", message: "Password updated. Please sign in." });
+    } catch (err) {
+      return next(err);
+    }
+  });
 
   router.get(
     "/studio/auth/me",

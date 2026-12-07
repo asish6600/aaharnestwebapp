@@ -128,7 +128,14 @@ function loadConfig(env = process.env) {
         name: "REFUND_DUAL_APPROVAL_THRESHOLD",
       }),
     },
-    storageLocalRoot: cleanStr(env.STORAGE_LOCAL_ROOT, path.join(ROOT_DIR, "server", "storage")),
+    storageLocalRoot: (() => {
+      const configured = cleanStr(env.STORAGE_LOCAL_ROOT, "");
+      if (!configured) return path.join(ROOT_DIR, "server", "storage");
+      if (process.platform === "win32" && configured.startsWith("/") && !configured.startsWith("//")) {
+        return path.join(ROOT_DIR, "server", "storage");
+      }
+      return configured;
+    })(),
   };
 }
 

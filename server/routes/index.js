@@ -139,7 +139,7 @@ function createApiRouter({
 
     const studioSec = createStudioSecurity({ db, config, client });
     const supportsTx = () => Boolean(getDbState()?.supportsTransactions);
-    r.use("/", createStudioAuthRouter({ db, config, studioSec, rateLimiter: limiter, razorpayService }));
+    r.use("/", createStudioAuthRouter({ db, config, studioSec, rateLimiter: limiter, razorpayService, emailService }));
     r.use("/", createStudioCatalogRouter({ db, config, studioSec }));
     r.use(
       "/",

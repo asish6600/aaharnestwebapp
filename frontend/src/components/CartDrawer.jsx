@@ -5,6 +5,7 @@ import { useCart } from "@/context/CartContext";
 import { useI18n } from "@/lib/i18n";
 import { inr } from "@/lib/api";
 import { useLangNavigate } from "@/components/LangLink";
+import { ProductImg } from "@/components/ProductImg";
 
 export function CartDrawer() {
   const { cart, open, setOpen, update, remove, count } = useCart();
@@ -33,7 +34,7 @@ export function CartDrawer() {
             <div className="flex-1 space-y-3 overflow-y-auto py-4">
               {cart.items.map((it) => (
                 <div key={it.slug} className="flex gap-3 rounded-xl border border-sage/30 bg-white p-3" data-testid={`cart-line-${it.slug}`}>
-                  <img src={it.image} alt={it.name} loading="lazy" decoding="async" className="h-16 w-16 rounded-lg object-cover" />
+                  <ProductImg p={it} sizes="64px" alt={it.name} loading="lazy" className="h-16 w-16 shrink-0 rounded-lg object-cover" />
                   <div className="flex-1">
                     <p className="font-600 text-charcoal">{it.name}</p>
                     <p className="text-xs text-charcoal/60">{it.pack_size}{it.combo_discount_pct ? ` · ${it.combo_discount_pct}% bundle discount` : ""}</p>

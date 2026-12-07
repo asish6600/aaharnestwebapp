@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Search as SearchIcon, X } from "lucide-react";
 import api, { inr } from "@/lib/api";
 import { useLangNavigate } from "@/components/LangLink";
+import { ProductImg } from "@/components/ProductImg";
 
 const EMPTY = { products: [], recipes: [], articles: [], did_you_mean: null };
 const MATCH_LABEL = { alias: "Also known as", local: "Local name", category: "From category" };
@@ -59,13 +60,13 @@ export function SearchDialog({ open, onOpenChange, initialQuery = "" }) {
           )}
           {nameHits.length > 0 && <Group label="Products">
             {nameHits.map((p) => (
-              <Row key={p.slug} onClick={() => go(`/product/${p.slug}`)} testid={`search-product-${p.slug}`} img={p.image} title={p.name}
+              <Row key={p.slug} onClick={() => go(`/product/${p.slug}`)} testid={`search-product-${p.slug}`} p={p} img={p.image} title={p.name}
                 sub={[MATCH_LABEL[p.match_type], (p.pack_sizes || []).join(" · ")].filter(Boolean).join(" — ")} meta={inr(p.price)} />
             ))}
           </Group>}
           {catHits.length > 0 && <Group label="Related by category">
             {catHits.map((p) => (
-              <Row key={p.slug} onClick={() => go(`/product/${p.slug}`)} testid={`search-product-${p.slug}`} img={p.image} title={p.name} sub={(p.pack_sizes || []).join(" · ")} meta={inr(p.price)} />
+              <Row key={p.slug} onClick={() => go(`/product/${p.slug}`)} testid={`search-product-${p.slug}`} p={p} img={p.image} title={p.name} sub={(p.pack_sizes || []).join(" · ")} meta={inr(p.price)} />
             ))}
           </Group>}
           {res.products.length > 0 && (
@@ -92,10 +93,14 @@ function Group({ label, children }) {
     </div>
   );
 }
-function Row({ onClick, img, title, sub, meta, testid }) {
+function Row({ onClick, img, p, title, sub, meta, testid }) {
   return (
     <button onClick={onClick} data-testid={testid} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors duration-150 hover:bg-white active:bg-white">
-      <img src={img} alt="" loading="lazy" decoding="async" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+      {p ? (
+        <ProductImg p={p} sizes="48px" alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+      ) : (
+        <img src={img} alt="" loading="lazy" decoding="async" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-600 text-[#203B2C]">{title}</span>
         {sub && <span className="block truncate text-[12px] text-[#637465]">{sub}</span>}

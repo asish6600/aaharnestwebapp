@@ -242,3 +242,42 @@ test("Live MongoDB replica-set concurrency: stock=1 allows strictly one checkout
     }
   }
 });
+
+test("Live MongoDB P0 branded photo migration: dry-run, apply (112 unique SKUs), idempotency & rollback", { skip: skipReason }, async () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { runBrandPhotoImport } = require("../scripts/import-brand-photos");
+  const cfg = buildTestConfig(MONGO_TEST_URL);
+  const state = await connectMongo(cfg);
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "an-p0-live-"));
+
+  try {
+    await clearTestDatabase(state, MONGO_TEST_URL, cfg);
+    await seedDatabase(state.db);
+    assertSafeTestDb(state, MONGO_TEST_URL, cfg);
+
+    const dry = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "dry-run" });
+    assert.equal(dry.summary.source_rows, 112);
+    assert.equal(dry.summary.missing_source_files.length, 0);
+    assert.equal(dry.summary.missing_products.length, 0);
+
+    const first = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "apply" });
+    assert.equal(first.summary.imported_or_updated_records, 112);
+    assert.equal(first.summary.products_image_changed, 112);
+    assert.equal(first.summary.categories_remapped.length, 15);
+
+    const second = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "apply" });
+    assert.equal(second.summary.imported_or_updated_records, 0);
+    assert.equal(second.summary.reused_idempotent_records, 112);
+
+    const rolled = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "rollback" });
+    assert.equal(rolled.restoredProducts, 112);
+
+    const reapplied = await runBrandPhotoImport({ db: state.db, config: cfg, storageRoot: tempRoot, mode: "apply" });
+    assert.equal(reapplied.summary.products_image_changed, 112);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+    await closeMongo();
+  }
+});

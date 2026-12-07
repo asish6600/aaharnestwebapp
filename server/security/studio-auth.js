@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const QRCode = require("qrcode");
 const { hashPassword, verifyPassword } = require("./password");
 const { isHttpsRequest, timingSafeMatch } = require("./csrf");
 const { clientIp } = require("./rate-limit");
@@ -173,9 +174,14 @@ function verifyTotpCode(secret, code, { window = 1, timestampMs = Date.now() } =
   return false;
 }
 
-function qrSvgDataUrl(otpauthUri) {
-  const safe = String(otpauthUri || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="Authenticator Setup"><rect width="160" height="160" rx="10" fill="#FAF6EE" stroke="#174B36" stroke-width="2"/><rect x="18" y="18" width="34" height="34" fill="#174B36" rx="4"/><rect x="25" y="25" width="20" height="20" fill="#FAF6EE"/><rect x="30" y="30" width="10" height="10" fill="#174B36"/><rect x="108" y="18" width="34" height="34" fill="#174B36" rx="4"/><rect x="115" y="25" width="20" height="20" fill="#FAF6EE"/><rect x="120" y="30" width="10" height="10" fill="#174B36"/><rect x="18" y="108" width="34" height="34" fill="#174B36" rx="4"/><rect x="25" y="115" width="20" height="20" fill="#FAF6EE"/><rect x="30" y="120" width="10" height="10" fill="#174B36"/><text x="80" y="84" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="#174B36">TOTP SETUP</text><title>${safe}</title></svg>`;
+async function qrSvgDataUrl(otpauthUri) {
+  const svg = await QRCode.toString(String(otpauthUri || ""), {
+    type: "svg",
+    width: 180,
+    margin: 1,
+    errorCorrectionLevel: "M",
+    color: { dark: "#174B36", light: "#FAF6EE" },
+  });
   return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
 }
 
@@ -588,6 +594,7 @@ module.exports = {
   computeTotp,
   verifyTotpCode,
   qrSvgDataUrl,
+  hashToken,
   sanitizeAuditValue,
   createStudioSecurity,
 };
