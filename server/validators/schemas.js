@@ -42,7 +42,7 @@ const INDIAN_STATES = new Set([
 const ADDRESS_LABELS = new Set(["Home", "Work", "Parents", "Other"]);
 
 const emailField = z
-  .string({ required_error: "Please enter a valid email address." })
+  .string({ error: "Please enter a valid email address." })
   .trim()
   .toLowerCase()
   .email("Please enter a valid email address.")
@@ -284,6 +284,7 @@ function parseBody(schema, body) {
 module.exports = {
   INDIAN_STATES,
   ADDRESS_LABELS,
+  emailField,
   authCheckSchema,
   otpRequestSchema,
   otpVerifySchema,

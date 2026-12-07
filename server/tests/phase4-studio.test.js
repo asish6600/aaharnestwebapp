@@ -648,6 +648,7 @@ test("Stage 4 Studio Contracts, RBAC Escalation Guards, PII Masking & Secure Fil
       await c.req("POST", "/api/studio/auth/login", { body: { email, password } });
       const s = await c.req("POST", "/api/studio/auth/mfa/setup", { body: {} });
       await c.req("POST", "/api/studio/auth/mfa/enable", { body: { code: computeTotp(s.data.secret) } });
+      c.mfaSecret = s.data.secret;
       return c;
     };
 
@@ -714,7 +715,11 @@ test("Stage 4 Studio Contracts, RBAC Escalation Guards, PII Masking & Secure Fil
       account_status: "ACTIVE",
     });
     await state.db.collection("mobile_claims").insertOne({ mobile: "9876543210", user_id: custId, at: new Date().toISOString() });
-    await sa.req("POST", "/api/studio/coins/adjust", { body: { email: "coinuser@example.com", coins: 40, reason: "Welcome bonus adjustment" } });
+    await state.db.collection("staff").updateOne({ email: "super1@aaharnest.com" }, { $set: { mfa_used_codes: [] } });
+    const adjNoMfa = await sa.req("POST", "/api/studio/coins/adjust", { body: { email: "coinuser@example.com", coins: 40, reason: "Welcome bonus adjustment" } });
+    assert.equal(adjNoMfa.status, 403);
+    const adjOk = await sa.req("POST", "/api/studio/coins/adjust", { body: { email: "coinuser@example.com", coins: 40, reason: "Welcome bonus adjustment", mfa_code: computeTotp(sa.mfaSecret) } });
+    assert.equal(adjOk.status, 200);
     const coinCust = await sa.req("GET", "/api/studio/coins/customer?email=coinuser@example.com");
     assert.equal(coinCust.status, 200);
     assert.equal(coinCust.data.customer.email, "coinuser@example.com");
@@ -725,7 +730,8 @@ test("Stage 4 Studio Contracts, RBAC Escalation Guards, PII Masking & Secure Fil
     assert.ok(Array.isArray(coinRec.data.mismatches));
     assert.ok(Array.isArray(coinRec.data.failures));
     assert.equal(coinRec.data.mismatches.length, 0);
-    const mobReset = await sa.req("POST", "/api/studio/customers/mobile-reset", { body: { email: "coinuser@example.com", reason: "Customer changed SIM card number" } });
+    await state.db.collection("staff").updateOne({ email: "super1@aaharnest.com" }, { $set: { mfa_used_codes: [] } });
+    const mobReset = await sa.req("POST", "/api/studio/customers/mobile-reset", { body: { email: "coinuser@example.com", reason: "Customer changed SIM card number", mfa_code: computeTotp(sa.mfaSecret, { stepOffset: 1 }) } });
     assert.equal(mobReset.status, 200);
     assert.equal((await state.db.collection("users").findOne({ id: custId })).mobile_verified, false);
 

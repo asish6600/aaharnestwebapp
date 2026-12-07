@@ -256,8 +256,6 @@ function createAccountRouter({
 
       return res.json({
         sent: true,
-        provider: smsService.providerName,
-        live: smsService.isConfigured(),
         masked: `+91 •••••• ${mobile.slice(-4)}`,
         expires_in_min: 10,
       });
@@ -282,14 +280,26 @@ function createAccountRouter({
         return res.status(429).json({ detail: "Too many wrong attempts. Please request a new code." });
       }
       if (!verifyMobileOtpHash(otp.hash, code, req.user.id, config)) {
-        await db.collection("mobile_otps").updateOne({ _id: otp._id }, { $inc: { attempts: 1 } });
+        await db.collection("mobile_otps").findOneAndUpdate(
+          { _id: otp._id, used: false, attempts: { $lt: OTP_MAX_ATTEMPTS } },
+          { $inc: { attempts: 1 } }
+        );
         return res.status(400).json({ detail: "That code isn't right. Please check and try again." });
       }
 
-      await db.collection("mobile_otps").updateOne({ _id: otp._id }, { $set: { used: true } });
+      const claimedOtp = await db.collection("mobile_otps").findOneAndUpdate(
+        { _id: otp._id, used: false, attempts: { $lt: OTP_MAX_ATTEMPTS } },
+        { $set: { used: true, consumed_at: new Date().toISOString() } },
+        { returnDocument: "after" }
+      );
+      if (!claimedOtp) {
+        return res.status(400).json({ detail: "This code has already been used. Please request a new one." });
+      }
+      await db.collection("mobile_otps").updateMany({ user_id: req.user.id, used: false }, { $set: { used: true } });
+
       try {
         await db.collection("mobile_claims").insertOne({
-          mobile: otp.mobile,
+          mobile: claimedOtp.mobile,
           user_id: req.user.id,
           at: new Date().toISOString(),
         });
@@ -303,10 +313,10 @@ function createAccountRouter({
       }
 
       await db.collection("users").updateOne(
-        { id: req.user.id },
-        { $set: { mobile: otp.mobile, mobile_verified: true, mobile_verified_at: new Date().toISOString() } }
+        { id: req.user.id, mobile_verified: { $ne: true } },
+        { $set: { mobile: claimedOtp.mobile, mobile_verified: true, mobile_verified_at: new Date().toISOString() } }
       );
-      return res.json({ mobile: otp.mobile, mobile_verified: true });
+      return res.json({ mobile: claimedOtp.mobile, mobile_verified: true });
     } catch (err) {
       return next(err);
     }

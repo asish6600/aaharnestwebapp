@@ -4,6 +4,24 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/index.css";
 import App from "@/App";
 
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "error",
+    (e) => {
+      if (
+        e.error instanceof DOMException &&
+        e.error.name === "DataCloneError" &&
+        e.message &&
+        e.message.includes("PerformanceServerTiming")
+      ) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      }
+    },
+    true
+  );
+}
+
 // admin.aaharnest.com serves the Admin Studio at its root; on the customer domain it
 // lives under /studio. It is a separate, lazily-loaded bundle sharing only the backend.
 const StudioApp = React.lazy(() => import("@/studio/StudioApp"));

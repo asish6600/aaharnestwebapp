@@ -13,15 +13,15 @@ export function AuthForm({ onSuccess, headingAs: HeadingTag = "h1" }) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const [newUser, setNewUser] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const wrap = async (fn) => { setBusy(true); try { await fn(); } catch (e) { toast.error(apiError(e)); } finally { setBusy(false); } };
 
   const onContinue = (e) => { e.preventDefault(); wrap(async () => {
-    const r = await checkEmail(email);
-    if (r.exists && r.has_password) setStep("password");
-    else { await requestOtp(email); setNewUser(!r.exists); setStep("otp"); toast.success("Code sent to your email"); }
+    await checkEmail(email);
+    await requestOtp(email);
+    setStep("otp");
+    toast.success("If an account is active or new, we've emailed a 6-digit code.");
   }); };
 
   const onPassword = (e) => { e.preventDefault(); wrap(async () => { await login(email, password); toast.success("Welcome back"); onSuccess?.(); }); };
@@ -74,10 +74,13 @@ export function AuthForm({ onSuccess, headingAs: HeadingTag = "h1" }) {
         <form onSubmit={onVerify} className="space-y-4">
           <Back onClick={() => setStep("email")} />
           <div className="text-center"><HeadingTag className="font-serif text-2xl text-forest">{t("auth.otpSent")}</HeadingTag><p className="mt-1 text-sm text-charcoal/60">{email}</p></div>
-          {newUser && <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("auth.name")} aria-label={t("auth.name")} data-testid="auth-name-input" className={field} />}
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={`${t("auth.name")} (optional)`} aria-label={t("auth.name")} data-testid="auth-name-input" className={field} />
           <input inputMode="numeric" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="••••••" aria-label="6-digit verification code" data-testid="auth-otp-input" className={`${field} text-center text-2xl tracking-[0.5em]`} />
           <button type="submit" disabled={busy} data-testid="auth-verify-btn" className={primary}>{busy ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : t("auth.verify")}</button>
-          <button type="button" onClick={onSwitchToOtp} data-testid="auth-resend-btn" className="w-full text-center text-sm font-600 text-forest hover:underline">{t("auth.resend")}</button>
+          <div className="flex items-center justify-between text-sm">
+            <button type="button" onClick={onSwitchToOtp} data-testid="auth-resend-btn" className="font-600 text-forest hover:underline">{t("auth.resend")}</button>
+            <button type="button" onClick={() => setStep("password")} data-testid="auth-use-password-btn" className="text-charcoal/70 hover:underline">Use password instead</button>
+          </div>
         </form>
       )}
 

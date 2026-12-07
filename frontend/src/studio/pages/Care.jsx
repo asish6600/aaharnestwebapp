@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import { Plus, Bot, Trash2, AlertTriangle, Send, Siren, Clock } from "lucide-react";
+import { Plus, Bot, Trash2, AlertTriangle, Send, Siren, Clock, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,7 +47,11 @@ function TicketSheet({ number, assignees, onClose }) {
           <div className="st-card p-4">
             <div className="st-overline mb-1.5 flex items-center gap-1.5"><Bot className="h-3.5 w-3.5" />AI summary</div>
             <p className="text-[#22352B]">{t.summary}</p>
-            <div className="mt-2 text-[12.5px] text-[#526359]">{t.name} · {t.email} · Orders: <span className="st-mono">{(t.order_numbers || []).join(", ") || "—"}</span></div>
+            <div className="mt-2 text-[12.5px] text-[#526359]">
+              {t.name} · {t.email}
+              {t.pii_masked && <span className="ml-1.5 inline-flex items-center gap-1 text-[#B45309]"><Lock className="h-3 w-3" />masked for your role</span>}
+              {" "}· Orders: <span className="st-mono">{(t.order_numbers || []).join(", ") || "—"}</span>
+            </div>
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
             <Select value={t.status} onValueChange={(v) => patch({ status: v }, "Status updated")}><SelectTrigger data-testid="ticket-status-select"><SelectValue /></SelectTrigger><SelectContent>{["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"].map((s) => <SelectItem key={s} value={s}>{s.replace("_", " ")}</SelectItem>)}</SelectContent></Select>

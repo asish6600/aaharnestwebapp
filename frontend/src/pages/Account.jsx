@@ -14,6 +14,7 @@ import { Link } from "react-router-dom";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { MobileAccountLayout } from "@/components/mobile/MobileAccount";
 import { STATES, statusMeta } from "@/lib/india";
+import { safeExternalHref } from "@/lib/url";
 import { AddressSearch } from "@/components/account/AddressSearch";
 import { MobileVerifyCard, CoinsWallet } from "@/components/account/CoinsAndMobile";
 export { CoinsWallet as AccountCoins } from "@/components/account/CoinsAndMobile";
@@ -216,7 +217,7 @@ export function AccountOrders() {
             {o.shipment?.tracking_number && (
               <p className="mt-2.5 text-xs text-charcoal/70" data-testid={`order-awb-${o.order_number}`}>
                 Courier: <b>{o.shipment.carrier || "Partner"}</b> · AWB <span className="font-mono">{o.shipment.tracking_number}</span>
-                {o.shipment.tracking_url && <> · <a href={o.shipment.tracking_url} target="_blank" rel="noreferrer" className="font-600 text-forest underline">Track parcel</a></>}
+                {safeExternalHref(o.shipment.tracking_url) && <> · <a href={safeExternalHref(o.shipment.tracking_url)} target="_blank" rel="noopener noreferrer" className="font-600 text-forest underline">Track parcel</a></>}
               </p>
             )}
             <div className="mt-3 flex items-center justify-between border-t border-sage/20 pt-3">

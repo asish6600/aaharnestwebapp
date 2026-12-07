@@ -7,6 +7,7 @@ const fs = require("fs");
 const { createApiRouter } = require("./routes");
 const { createSeoPublicRouter } = require("./routes/seo-public");
 const { createSsrHtmlHandler } = require("./services/seo-html");
+const { createCspMiddleware } = require("./security/csp");
 const { createTrustProxyFn } = require("./security/rate-limit");
 const { ROOT_DIR } = require("./config/env");
 
@@ -38,11 +39,12 @@ function createApp({
 
   app.use(
     helmet({
-      contentSecurityPolicy: false, // Preserves GA4/GTM/Maps/Razorpay dynamic client tags
+      contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
       hsts: config.isProd ? { maxAge: 31536000, includeSubDomains: true } : false,
     })
   );
+  app.use(createCspMiddleware({ config }));
 
   if (config.corsOrigins.length > 0) {
     const allowSet = new Set(config.corsOrigins);

@@ -60,6 +60,11 @@ function createUserRepo({ db }) {
   }
 
   async function markLoginVerified(user, displayName) {
+    if (user.account_status === "DELETED") {
+      const err = new Error("This account has been permanently deleted.");
+      err.statusCode = 403;
+      throw err;
+    }
     const now = new Date().toISOString();
     const set = { email_verified: true, updated_at: now };
     if (user.account_status === "DELETION_PENDING") {
@@ -74,6 +79,11 @@ function createUserRepo({ db }) {
   }
 
   async function reactivateIfPending(user) {
+    if (user.account_status === "DELETED") {
+      const err = new Error("This account has been permanently deleted.");
+      err.statusCode = 403;
+      throw err;
+    }
     if (user.account_status !== "DELETION_PENDING") return user;
     await db.collection("users").updateOne(
       { id: user.id },

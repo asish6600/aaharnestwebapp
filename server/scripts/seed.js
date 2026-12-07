@@ -100,6 +100,9 @@ async function runSeed({
   seed = seedDatabase,
 } = {}) {
   const force = Array.isArray(argv) && argv.includes("--force");
+  if (String(env?.APP_ENV || "").trim().toLowerCase() === "production") {
+    throw new Error('Safety abort: refusing to run staging seed script in APP_ENV="production".');
+  }
   const cfg = loadConfig(env);
   assertSafeSeedConfig(cfg, env);
 

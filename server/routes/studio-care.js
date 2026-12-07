@@ -2,6 +2,14 @@ const crypto = require("crypto");
 const express = require("express");
 const { presentProduct, lowStock } = require("../catalog-logic");
 const { staffHasPerm } = require("../security/studio-auth");
+const { ticketViewForStaff, chatViewForStaff } = require("../security/studio-redact");
+const {
+  parseStudioBody,
+  ticketPatchSchema,
+  ticketReplySchema,
+  chatEscalateSchema,
+  chatEscalationPatchSchema,
+} = require("../validators/studio-schemas");
 
 const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"];
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"];
@@ -202,6 +210,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
   // ---------------- SUPPORT TICKETS, CHATS, GRIEVANCES & REVIEWS ----------------
   router.get("/studio/tickets", studioSec.requirePerm("support.manage"), async (req, res, next) => {
     try {
+      const hasCust = staffHasPerm(req.staff, "customers.view");
       const q = {};
       if (req.query.status) q.status = String(req.query.status);
       if (req.query.priority) q.priority = String(req.query.priority);
@@ -209,18 +218,25 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
       else if (req.query.assignee === "unassigned") q.assigned_to = { $in: [null, ""] };
       if (req.query.q) {
         const rx = { $regex: escapeRegex(req.query.q), $options: "i" };
-        q.$or = [{ ticket_number: rx }, { email: rx }, { customer_name: rx }, { name: rx }, { summary: rx }];
+        q.$or = [
+          { ticket_number: rx },
+          ...(hasCust ? [{ email: rx }] : []),
+          { customer_name: rx },
+          { name: rx },
+          { summary: rx },
+        ];
       }
       const page = Math.max(1, Number(req.query.page || 1));
       const size = Math.min(100, Math.max(5, Number(req.query.page_size || 20)));
       const total = await db.collection("support_tickets").countDocuments(q);
-      const items = await db
+      const rawItems = await db
         .collection("support_tickets")
         .find(q, { projection: { _id: 0 } })
         .sort({ created_at: -1 })
         .skip((page - 1) * size)
         .limit(size)
         .toArray();
+      const items = rawItems.map((t) => ticketViewForStaff(t, hasCust));
       const counts = {};
       for (const s of TICKET_STATUSES) counts[s] = await db.collection("support_tickets").countDocuments({ status: s });
       const assignees = await db
@@ -228,7 +244,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
         .find({ status: "ACTIVE", roles: { $in: ["super_admin", "customer_support"] } }, { projection: { _id: 0, id: 1, name: 1, email: 1 } })
         .sort({ name: 1 })
         .toArray();
-      res.json({ items, total, counts, assignees });
+      res.json({ items, total, counts, assignees, pii_masked: !hasCust });
     } catch (err) {
       next(err);
     }
@@ -236,10 +252,11 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
 
   router.get("/studio/tickets/:number", studioSec.requirePerm("support.manage"), async (req, res, next) => {
     try {
+      const hasCust = staffHasPerm(req.staff, "customers.view");
       const t = await db.collection("support_tickets").findOne({ ticket_number: req.params.number.toUpperCase() }, { projection: { _id: 0 } });
       if (!t) return res.status(404).json({ detail: "Ticket not found." });
       const refunds = await db.collection("refunds").find({ ticket_number: t.ticket_number }, { projection: { _id: 0 } }).toArray();
-      return res.json({ ticket: t, refunds });
+      return res.json({ ticket: ticketViewForStaff(t, hasCust), refunds, pii_masked: !hasCust });
     } catch (err) {
       return next(err);
     }
@@ -247,9 +264,10 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
 
   router.patch("/studio/tickets/:number", studioSec.requirePerm("support.manage"), async (req, res, next) => {
     try {
+      const hasCust = staffHasPerm(req.staff, "customers.view");
       const t = await db.collection("support_tickets").findOne({ ticket_number: req.params.number.toUpperCase() }, { projection: { _id: 0 } });
       if (!t) return res.status(404).json({ detail: "Ticket not found." });
-      const b = req.body || {};
+      const b = parseStudioBody(ticketPatchSchema, req.body);
       const nowIso = new Date().toISOString();
       const upd = { updated_at: nowIso };
       if (b.status && TICKET_STATUSES.includes(b.status)) {
@@ -290,7 +308,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
       );
       const fresh = await db.collection("support_tickets").findOne({ ticket_number: t.ticket_number }, { projection: { _id: 0 } });
       await studioSec.audit("ticket.updated", { actor: req.staff, req, targetType: "ticket", targetId: t.ticket_number, after: upd });
-      return res.json({ ticket: fresh });
+      return res.json({ ticket: ticketViewForStaff(fresh, hasCust) });
     } catch (err) {
       return next(err);
     }
@@ -300,10 +318,9 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
     try {
       const t = await db.collection("support_tickets").findOne({ ticket_number: req.params.number.toUpperCase() }, { projection: { _id: 0 } });
       if (!t) return res.status(404).json({ detail: "Ticket not found." });
-      const message = String(req.body?.message || "").trim();
-      if (!message) return res.status(400).json({ detail: "Reply message is required." });
+      const { message, status: requestedStatus } = parseStudioBody(ticketReplySchema, req.body);
       const nowIso = new Date().toISOString();
-      const nextStatus = TICKET_STATUSES.includes(req.body?.status) ? req.body.status : "IN_PROGRESS";
+      const nextStatus = TICKET_STATUSES.includes(requestedStatus) ? requestedStatus : "IN_PROGRESS";
       const setUpd = { status: nextStatus, updated_at: nowIso };
       if (t.first_response_minutes == null && t.created_at) {
         const mins = Math.max(0, Math.round((Date.now() - new Date(t.created_at).getTime()) / 60000));
@@ -462,10 +479,15 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
 
   router.get("/studio/chats", studioSec.requirePerm("chatbot.manage"), async (req, res, next) => {
     try {
+      const hasCust = staffHasPerm(req.staff, "customers.view");
       const q = {};
       if (req.query.q) {
         const rx = { $regex: escapeRegex(req.query.q), $options: "i" };
-        q.$or = [{ "customer.name": rx }, { "customer.email": rx }, { id: rx }];
+        q.$or = [
+          { "customer.name": rx },
+          ...(hasCust ? [{ "customer.email": rx }] : []),
+          { id: rx },
+        ];
       }
       const page = Math.max(1, Number(req.query.page || 1));
       const size = Math.min(100, Math.max(5, Number(req.query.page_size || 20)));
@@ -481,7 +503,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
       for (const r of rawItems) {
         const message_count = await db.collection("chat_messages").countDocuments({ chat_id: r.id });
         const ticket_count = await db.collection("support_tickets").countDocuments({ chat_id: r.id });
-        items.push({ ...r, message_count, ticket_count });
+        items.push({ ...chatViewForStaff(r, hasCust), message_count, ticket_count });
       }
       const totalChats = await db.collection("chat_sessions").countDocuments({});
       const ticketsFromAi = await db
@@ -491,6 +513,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
       res.json({
         items,
         total,
+        pii_masked: !hasCust,
         stats: {
           chats: totalChats,
           tickets_from_ai: ticketsFromAi,
@@ -506,6 +529,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
 
   router.get("/studio/chats/:id", studioSec.requirePerm("chatbot.manage"), async (req, res, next) => {
     try {
+      const hasCust = staffHasPerm(req.staff, "customers.view");
       const chat = await db.collection("chat_sessions").findOne({ id: req.params.id }, { projection: { _id: 0, capability_hash: 0 } });
       if (!chat) return res.status(404).json({ detail: "Conversation not found." });
       const messages = await db.collection("chat_messages").find({ chat_id: chat.id }, { projection: { _id: 0 } }).sort({ at: 1 }).toArray();
@@ -518,7 +542,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
         .find({ status: "ACTIVE", roles: { $in: ["super_admin", "customer_support"] } }, { projection: { _id: 0, id: 1, name: 1, email: 1 } })
         .sort({ name: 1 })
         .toArray();
-      return res.json({ chat, messages, tickets, assignees, escalation_enabled: true });
+      return res.json({ chat: chatViewForStaff(chat, hasCust), messages, tickets, assignees, escalation_enabled: true, pii_masked: !hasCust });
     } catch (err) {
       return next(err);
     }
@@ -526,14 +550,12 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
 
   router.post("/studio/chats/:id/escalate", studioSec.requirePerm("chatbot.manage"), async (req, res, next) => {
     try {
+      const hasCust = staffHasPerm(req.staff, "customers.view");
       const chat = await db.collection("chat_sessions").findOne({ id: req.params.id }, { projection: { _id: 0 } });
       if (!chat) return res.status(404).json({ detail: "Conversation not found." });
 
-      const b = req.body || {};
-      const summary = String(b.summary || "").trim();
-      if (summary.length < 5 || summary.length > 1000) {
-        return res.status(400).json({ detail: "Provide an escalation summary (5–1000 characters)." });
-      }
+      const b = parseStudioBody(chatEscalateSchema, req.body);
+      const summary = b.summary;
       const intent = String(b.intent || "OTHER").trim().slice(0, 40) || "OTHER";
       const priority = PRIORITIES.includes(b.priority) ? b.priority : "HIGH";
 
@@ -627,7 +649,11 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
       });
 
       const updatedChat = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0, capability_hash: 0 } });
-      return res.json({ ticket_number: ticketDoc.ticket_number, ticket: ticketDoc, chat: updatedChat });
+      return res.json({
+        ticket_number: ticketDoc.ticket_number,
+        ticket: ticketViewForStaff(ticketDoc, hasCust),
+        chat: chatViewForStaff(updatedChat, hasCust),
+      });
     } catch (err) {
       if (err.statusCode) return res.status(err.statusCode).json({ detail: err.message });
       return next(err);
@@ -636,9 +662,10 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
 
   router.patch("/studio/chats/:id/escalation", studioSec.requirePerm("chatbot.manage"), async (req, res, next) => {
     try {
+      const hasCust = staffHasPerm(req.staff, "customers.view");
       const chat = await db.collection("chat_sessions").findOne({ id: req.params.id }, { projection: { _id: 0 } });
       if (!chat) return res.status(404).json({ detail: "Conversation not found." });
-      const b = req.body || {};
+      const b = parseStudioBody(chatEscalationPatchSchema, req.body);
       const nowIso = new Date().toISOString();
       const upd = { updated_at: nowIso };
       if (b.escalation_status) {
@@ -667,7 +694,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
         after: upd,
       });
       const fresh = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0, capability_hash: 0 } });
-      return res.json({ chat: fresh });
+      return res.json({ chat: chatViewForStaff(fresh, hasCust) });
     } catch (err) {
       if (err.statusCode) return res.status(err.statusCode).json({ detail: err.message });
       return next(err);

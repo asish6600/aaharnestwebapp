@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sapi, apiError } from "@/studio/api";
-import { PageHeader, Panel, Field, btnPrimary } from "@/studio/ui";
+import { PageHeader, Panel, Field, ConfirmDialog, btnPrimary } from "@/studio/ui";
 
 export default function CoinsAdmin() {
   const qc = useQueryClient();
@@ -15,17 +15,67 @@ export default function CoinsAdmin() {
   const [cust, setCust] = useState(null);
   const [adj, setAdj] = useState({ coins: "", reason: "" });
   const [resetReason, setResetReason] = useState("");
+  const [stepUp, setStepUp] = useState(null);
+  const [busy, setBusy] = useState(false);
   const v = d || cfg;
   const num = (k) => (e) => setD({ ...v, [k]: e.target.value });
-  const save = async () => {
-    try {
-      await sapi.put("/studio/coins/config", { ...v, earn_pct: +v.earn_pct, coin_value: +v.coin_value, max_redeem_pct: +v.max_redeem_pct, min_redeem: +v.min_redeem, expiry_days: +v.expiry_days });
-      setD(null); qc.invalidateQueries({ queryKey: ["studio", "coins-cfg"] }); toast.success("Coins rules saved — applies to new orders only");
-    } catch (e) { toast.error(apiError(e)); }
-  };
   const lookup = async () => { try { setCust((await sapi.get(`/studio/coins/customer?email=${encodeURIComponent(email)}`)).data); } catch (e) { toast.error(apiError(e)); setCust(null); } };
-  const doAdj = async () => { try { await sapi.post("/studio/coins/adjust", { email, coins: +adj.coins, reason: adj.reason }); toast.success("Adjustment recorded"); setAdj({ coins: "", reason: "" }); lookup(); recheck(); } catch (e) { toast.error(apiError(e)); } };
-  const reset = async () => { if (!window.confirm("Unlink this customer's verified mobile number?")) return; try { await sapi.post("/studio/customers/mobile-reset", { email, reason: resetReason }); toast.success("Mobile unlinked — the customer can verify a new number"); lookup(); } catch (e) { toast.error(apiError(e)); } };
+  const save = () => setStepUp({
+    kind: "config",
+    title: "Confirm coin rules change",
+    description: "Updating earn/redemption rules affects all new orders.",
+    confirmLabel: "Save rules",
+  });
+  const doAdj = () => setStepUp({
+    kind: "adjust",
+    title: "Confirm coin balance adjustment",
+    description: `Apply ${adj.coins} coin adjustment for ${email}.`,
+    confirmLabel: "Record adjustment",
+  });
+  const reset = () => setStepUp({
+    kind: "mobile-reset",
+    title: "Unlink verified mobile number",
+    description: `Unlink the verified mobile number for ${email}? The customer will have to re-verify.`,
+    confirmLabel: "Unlink mobile",
+    destructive: true,
+  });
+  const runStepUp = async (mfaCode) => {
+    if (!stepUp) return;
+    setBusy(true);
+    try {
+      if (stepUp.kind === "config") {
+        await sapi.put("/studio/coins/config", {
+          enabled: !!v.enabled,
+          earn_pct: +v.earn_pct,
+          coin_value: +v.coin_value,
+          max_redeem_pct: +v.max_redeem_pct,
+          min_redeem: +v.min_redeem,
+          expiry_days: +v.expiry_days,
+          ...(Array.isArray(v.excluded_categories) ? { excluded_categories: v.excluded_categories } : {}),
+          mfa_code: mfaCode,
+        });
+        setD(null);
+        qc.invalidateQueries({ queryKey: ["studio", "coins-cfg"] });
+        toast.success("Coins rules saved — applies to new orders only");
+      } else if (stepUp.kind === "adjust") {
+        await sapi.post("/studio/coins/adjust", { email, coins: +adj.coins, reason: adj.reason, mfa_code: mfaCode });
+        toast.success("Adjustment recorded");
+        setAdj({ coins: "", reason: "" });
+        lookup();
+        recheck();
+      } else if (stepUp.kind === "mobile-reset") {
+        await sapi.post("/studio/customers/mobile-reset", { email, reason: resetReason, mfa_code: mfaCode });
+        toast.success("Mobile unlinked — the customer can verify a new number");
+        setResetReason("");
+        lookup();
+      }
+      setStepUp(null);
+    } catch (e) {
+      toast.error(apiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
       <PageHeader overline="Customers" title="AaharNest Coins" desc="Rule changes apply to new orders; existing ledger entries keep the rules they were created with." />
@@ -63,6 +113,18 @@ export default function CoinsAdmin() {
           {(rec?.failures || []).map((f, i) => <p key={i} className="text-[12px] text-red-700">{f.order_number} → {f.status}: {f.error}</p>)}
         </Panel>
       </div>
+      <ConfirmDialog
+        open={!!stepUp}
+        onOpenChange={(o) => !o && setStepUp(null)}
+        title={stepUp?.title || "Confirm action"}
+        description={stepUp?.description}
+        confirmLabel={stepUp?.confirmLabel || "Confirm"}
+        destructive={!!stepUp?.destructive}
+        stepUp
+        busy={busy}
+        onConfirm={runStepUp}
+        testid="coins-stepup-dialog"
+      />
     </>
   );
 }

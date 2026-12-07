@@ -56,6 +56,10 @@ function loadConfig(env = process.env) {
     .filter(Boolean);
   const seedOnStartup = isProd ? false : cleanBool(env.SEED_ON_STARTUP, false);
 
+  const otpSecret = cleanStr(env.OTP_SECRET, "");
+  const studioSecretKey = cleanStr(env.STUDIO_SECRET_KEY, "");
+  const webhookCronSecret = cleanStr(env.WEBHOOK_CRON_SECRET, "");
+
   if (isProd) {
     if (!mongoUrl) {
       throw new Error("MONGO_URL is required when APP_ENV=production.");
@@ -65,6 +69,15 @@ function loadConfig(env = process.env) {
     }
     if (/CHANGE_ME/i.test(mongoUrl)) {
       throw new Error("MONGO_URL still contains placeholder credentials.");
+    }
+    if (!otpSecret || /CHANGE_ME/i.test(otpSecret)) {
+      throw new Error("OTP_SECRET is required and must not be a placeholder when APP_ENV=production.");
+    }
+    if (!studioSecretKey || /CHANGE_ME/i.test(studioSecretKey)) {
+      throw new Error("STUDIO_SECRET_KEY is required and must not be a placeholder when APP_ENV=production.");
+    }
+    if (!webhookCronSecret || /CHANGE_ME/i.test(webhookCronSecret)) {
+      throw new Error("WEBHOOK_CRON_SECRET is required and must not be a placeholder when APP_ENV=production.");
     }
   }
 
@@ -82,9 +95,10 @@ function loadConfig(env = process.env) {
     mongoMinPoolSize,
     seedOnStartup,
     corsOrigins: parseCorsOrigins(env.CORS_ORIGINS),
-    otpSecret: cleanStr(env.OTP_SECRET, ""),
-    studioSecretKey: cleanStr(env.STUDIO_SECRET_KEY, ""),
-    webhookCronSecret: cleanStr(env.WEBHOOK_CRON_SECRET, ""),
+    otpSecret,
+    studioSecretKey,
+    webhookCronSecret,
+    cspReportOnly: cleanBool(env.CSP_REPORT_ONLY, false),
     appUrl: cleanStr(env.APP_URL, ""),
     googleMapsBrowserKey: cleanStr(env.GOOGLE_MAPS_BROWSER_KEY, ""),
     tax: {

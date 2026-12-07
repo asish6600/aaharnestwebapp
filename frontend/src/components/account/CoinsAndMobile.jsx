@@ -77,13 +77,10 @@ export function MobileVerifyCard() {
         <button onClick={request} disabled={busy || mobile.length !== 10} className="an-btn-primary shrink-0" data-testid="mobile-send-code">{sent ? "Resend" : "Send code"}</button>
       </div>
       {sent && (
-        <>
-          {sent.dev_code && <p className="rounded-lg bg-[#FFF3D6] p-2 text-[12px] text-[#8A6212]" data-testid="mobile-dev-code">Preview only — no SMS provider is set up yet. Your code is {sent.dev_code}</p>}
-          <div className="flex gap-2">
-            <input inputMode="numeric" placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} className="an-input" data-testid="mobile-code-input" />
-            <button onClick={verify} disabled={busy || code.length !== 6} className="an-btn-gold shrink-0" data-testid="mobile-verify-btn">Verify</button>
-          </div>
-        </>
+        <div className="flex gap-2">
+          <input inputMode="numeric" placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} className="an-input" data-testid="mobile-code-input" />
+          <button onClick={verify} disabled={busy || code.length !== 6} className="an-btn-gold shrink-0" data-testid="mobile-verify-btn">Verify</button>
+        </div>
       )}
     </div>
   );

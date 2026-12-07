@@ -4,6 +4,7 @@ const { hashPassword, verifyPassword } = require("./password");
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
+const EPHEMERAL_DEV_OTP_KEY = crypto.randomBytes(32).toString("hex");
 
 function generateOtp() {
   return String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
@@ -22,7 +23,7 @@ function resolveMobileOtpKey(config) {
   if (!raw && config?.isProd) {
     throw new Error("OTP_SECRET or STUDIO_SECRET_KEY is required in production.");
   }
-  return raw || "aaharnest-dev-otp-ephemeral";
+  return raw || EPHEMERAL_DEV_OTP_KEY;
 }
 
 function hashMobileOtp(code, userId, config) {

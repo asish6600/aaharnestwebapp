@@ -11,6 +11,7 @@ const {
   validateComplianceDocUpload,
   parseMultipartForm,
 } = require("../security/upload");
+const { validateSafeUrl } = require("../validators/studio-schemas");
 
 const FESTIVAL_KEYS = new Set([
   "durga-puja",
@@ -233,7 +234,15 @@ function createStudioCmsRouter({ client, db, config, studioSec, supportsTransact
         discount_value: Math.round(discountValue),
         max_discount_label: String(b.max_discount_label ?? existing?.max_discount_label ?? "").slice(0, 60),
         cta_text: String(b.cta_text ?? existing?.cta_text ?? "Shop the Offer").slice(0, 40) || "Shop now",
-        banner_image: String(b.banner_image ?? existing?.banner_image ?? "").slice(0, 500),
+        banner_image: (() => {
+          try {
+            return validateSafeUrl(String(b.banner_image ?? existing?.banner_image ?? "").slice(0, 500), { allowRelative: true, allowEmpty: true });
+          } catch (e) {
+            const err = new Error(e.message);
+            err.statusCode = 400;
+            throw err;
+          }
+        })(),
         theme: String(b.theme ?? existing?.theme ?? "launch").slice(0, 40) || "launch",
         emoji: String(b.emoji ?? existing?.emoji ?? "🌾").slice(0, 16),
         greeting: String(b.greeting ?? existing?.greeting ?? "").slice(0, 120),

@@ -1,6 +1,16 @@
 const crypto = require("crypto");
 const express = require("express");
 const { staffHasPerm, ROLES } = require("../security/studio-auth");
+const { maskEmail, maskPhone, coinCustomerViewForStaff } = require("../security/studio-redact");
+const {
+  parseStudioBody,
+  shipmentUpdateSchema,
+  coinsConfigSchema,
+  coinsAdjustSchema,
+  mobileResetSchema,
+  refundCreateSchema,
+  refundActionSchema,
+} = require("../validators/studio-schemas");
 const { toPaise, PaymentGatewayError } = require("../services/razorpay-service");
 
 const ADMIN_ORDER_STATUSES = [
@@ -31,17 +41,6 @@ function normalizeRefund(r) {
 
 function escapeRegex(s) {
   return String(s || "").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function maskEmail(e) {
-  if (!e || !e.includes("@")) return e || "";
-  const [a, b] = e.split("@");
-  return `${a.slice(0, 2)}•••@${b}`;
-}
-
-function maskPhone(p) {
-  const s = String(p || "");
-  return s.length >= 4 ? `••••••${s.slice(-4)}` : s;
 }
 
 function csvCell(v) {
@@ -208,15 +207,15 @@ function createStudioOrdersRouter({
       if (order.status === "PENDING_PAYMENT") {
         return res.status(409).json({ detail: "This order is awaiting online payment and cannot be shipped yet." });
       }
-      const b = req.body || {};
+      const b = parseStudioBody(shipmentUpdateSchema, req.body);
       const nowIso = new Date().toISOString();
       const shipment = {
         ...(order.shipment || {}),
         provider: String(b.provider || order.shipment?.provider || "manual").trim(),
-        ...(b.carrier !== undefined ? { carrier: String(b.carrier || "").trim() } : {}),
-        ...(b.tracking_number !== undefined ? { tracking_number: String(b.tracking_number || "").trim() } : {}),
-        ...(b.tracking_url !== undefined ? { tracking_url: String(b.tracking_url || "").trim() } : {}),
-        ...(b.note !== undefined ? { note: String(b.note || "").trim() } : {}),
+        ...(b.carrier !== undefined ? { carrier: b.carrier } : {}),
+        ...(b.tracking_number !== undefined ? { tracking_number: b.tracking_number } : {}),
+        ...(b.tracking_url !== undefined ? { tracking_url: b.tracking_url || "" } : {}),
+        ...(b.note !== undefined ? { note: b.note } : {}),
         updated_at: nowIso,
         updated_by: req.staff.email,
       };
@@ -420,12 +419,12 @@ function createStudioOrdersRouter({
 
   router.post("/studio/refunds", studioSec.requirePerm("refunds.manage", "support.manage"), async (req, res, next) => {
     try {
-      const b = req.body || {};
-      const orderNumber = String(b.order_number || "").trim();
-      const type = String(b.type || "REFUND");
-      const reason = String(b.reason || "OTHER");
-      const amount = Number(b.amount || 0);
-      const description = String(b.description || "").trim();
+      const b = parseStudioBody(refundCreateSchema, req.body);
+      const orderNumber = b.order_number;
+      const type = b.type;
+      const reason = b.reason;
+      const amount = b.amount;
+      const description = b.description;
       if (!REFUND_TYPES.has(type) || !REFUND_REASONS.has(reason) || amount <= 0 || description.length < 5) {
         return res.status(400).json({ detail: "Invalid refund request parameters." });
       }
@@ -472,8 +471,9 @@ function createStudioOrdersRouter({
     try {
       const r = await db.collection("refunds").findOne({ id: req.params.id }, { projection: { _id: 0 } });
       if (!r) return res.status(404).json({ detail: "Refund request not found." });
-      const action = String(req.body?.action || "");
-      const note = String(req.body?.note || "").trim();
+      const b = parseStudioBody(refundActionSchema, req.body);
+      const action = b.action;
+      const note = String(b.note || "").trim();
       const nowIso = new Date().toISOString();
 
       const perms = new Set(req.staff.roles?.flatMap((role) => ROLES[role]?.perms || []) || []);
@@ -858,7 +858,8 @@ function createStudioOrdersRouter({
 
   router.put("/studio/coins/config", studioSec.requirePerm("settings.manage"), async (req, res, next) => {
     try {
-      const b = req.body || {};
+      const b = parseStudioBody(coinsConfigSchema, req.body);
+      await studioSec.requireStepUpMfa(req.staff, b.mfa_code, req, "coins.config_update");
       const nextCfg = {
         enabled: b.enabled !== undefined ? Boolean(b.enabled) : true,
         earn_pct: Number(b.earn_pct ?? 2),
@@ -887,13 +888,24 @@ function createStudioOrdersRouter({
   router.get("/studio/coins/customer", studioSec.requirePerm("settings.manage", "support.manage"), async (req, res, next) => {
     try {
       const email = String(req.query.email || "").trim().toLowerCase();
-      const user = await db.collection("users").findOne({ email }, { projection: { _id: 0, password_hash: 0 } });
+      const userId = String(req.query.user_id || "").trim();
+      if (!email && !userId) {
+        return res.status(400).json({ detail: "Customer email or user_id is required." });
+      }
+      const query = userId ? { id: userId } : { email };
+      const hasCust = staffHasPerm(req.staff, "customers.view");
+      const projection = hasCust
+        ? { _id: 0, password_hash: 0 }
+        : { _id: 0, id: 1, display_name: 1, email: 1, mobile: 1, mobile_verified: 1, account_status: 1 };
+      const user = await db.collection("users").findOne(query, { projection });
       if (!user) return res.status(404).json({ detail: "Customer not found." });
       const wallet = await loyaltyService.wallet(user.id);
       const ledgerSum = await computePostedLedgerSum(user.id);
+      const safeCustomer = coinCustomerViewForStaff(user, hasCust);
       return res.json({
-        customer: user,
-        user,
+        customer: safeCustomer,
+        ...(hasCust ? { user: safeCustomer } : {}),
+        pii_masked: !hasCust,
         balance: wallet.balance,
         pending: wallet.pending,
         ledger_sum: ledgerSum,
@@ -907,12 +919,8 @@ function createStudioOrdersRouter({
 
   router.post("/studio/coins/adjust", studioSec.requirePerm("settings.manage"), async (req, res, next) => {
     try {
-      const email = String(req.body?.email || "").trim().toLowerCase();
-      const coins = Math.trunc(Number(req.body?.coins || 0));
-      const reason = String(req.body?.reason || "").trim();
-      if (!email || !coins || reason.length < 3) {
-        return res.status(400).json({ detail: "Email, non-zero coins, and reason are required." });
-      }
+      const { email, coins, reason, mfa_code } = parseStudioBody(coinsAdjustSchema, req.body);
+      await studioSec.requireStepUpMfa(req.staff, mfa_code, req, "coins.adjust");
       const user = await db.collection("users").findOne({ email }, { projection: { _id: 0 } });
       if (!user) return res.status(404).json({ detail: "Customer not found." });
       const ok = await loyaltyService.adjustCoins(user.id, coins, reason, req.staff.email);
@@ -926,11 +934,8 @@ function createStudioOrdersRouter({
 
   router.post("/studio/customers/mobile-reset", studioSec.requirePerm("settings.manage"), async (req, res, next) => {
     try {
-      const email = String(req.body?.email || "").trim().toLowerCase();
-      const reason = String(req.body?.reason || "").trim();
-      if (!email || reason.length < 10) {
-        return res.status(400).json({ detail: "Customer email and reason (>= 10 chars) required." });
-      }
+      const { email, reason, mfa_code } = parseStudioBody(mobileResetSchema, req.body);
+      await studioSec.requireStepUpMfa(req.staff, mfa_code, req, "customer.mobile_reset");
       const user = await db.collection("users").findOne({ email }, { projection: { _id: 0 } });
       if (!user) return res.status(404).json({ detail: "Customer not found." });
       await db.collection("mobile_claims").deleteMany({ user_id: user.id });

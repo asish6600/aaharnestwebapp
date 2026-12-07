@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { sapi, apiError } from "@/studio/api";
 import { Panel, Pill, Field, btnPrimary, when } from "@/studio/ui";
+import { safeExternalHref } from "@/lib/url";
 import { useStudio } from "@/studio/auth";
 
 export const H = ({ children }) => <h3 className="st-serif mb-3 text-lg text-[#121E17]">{children}</h3>;
@@ -272,7 +273,7 @@ export function GeoVisibility() {
         <table className="w-full text-[12.5px]"><thead><tr className="text-left text-[#6B7D72]"><th>When</th><th>Platform</th><th>Prompt</th><th>Mentioned</th><th>Evidence</th></tr></thead>
           <tbody>{(sum?.recent || []).map((r) => <tr key={r.id} className="border-t align-top"><td className="py-1">{when(r.observed_at)}</td><td>{cfg.platforms[r.platform]}<span className="block text-[11px] text-[#6B7D72]">{cfg.sources[r.source]}</span></td>
             <td className="max-w-xs">{r.prompt}</td><td>{r.mentioned ? <Pill tone="success">Yes</Pill> : <Pill>No</Pill>}{r.aaharnest_cited && <Pill tone="info">Cited</Pill>}</td>
-            <td className="max-w-sm"><span className="line-clamp-3">{r.excerpt}</span>{r.evidence_url && <a href={r.evidence_url} target="_blank" rel="noreferrer" className="text-[#1B4D3E] underline">evidence</a>}</td></tr>)}</tbody></table>
+            <td className="max-w-sm"><span className="line-clamp-3">{r.excerpt}</span>{safeExternalHref(r.evidence_url) && <a href={safeExternalHref(r.evidence_url)} target="_blank" rel="noopener noreferrer" className="text-[#1B4D3E] underline">evidence</a>}</td></tr>)}</tbody></table>
         {!sum?.recent?.length && <Muted>No observations recorded yet.</Muted>}</Panel>
     </div>
   );

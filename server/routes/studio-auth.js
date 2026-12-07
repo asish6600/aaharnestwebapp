@@ -3,6 +3,12 @@ const express = require("express");
 const { hashPassword, verifyPassword } = require("../security/password");
 const { clientIp } = require("../security/rate-limit");
 const {
+  parseStudioBody,
+  studioLoginSchema,
+  staffCreateSchema,
+  staffPatchSchema,
+} = require("../validators/studio-schemas");
+const {
   STUDIO_COOKIE,
   ROLES,
   PERMISSIONS,
@@ -46,11 +52,7 @@ function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpaySe
 
   router.post("/studio/auth/login", async (req, res, next) => {
     try {
-      const email = String(req.body?.email || "").trim().toLowerCase();
-      const password = String(req.body?.password || "");
-      if (!email || !password) {
-        return res.status(400).json({ detail: "Email and password are required." });
-      }
+      const { email, password } = parseStudioBody(studioLoginSchema, req.body);
       const ip = clientIp(req, hops);
       if (!rateLimiter.check(`studio-login-ip:${ip}`, 20, 900) || !rateLimiter.check(`studio-login:${ip}:${email}`, 4, 900)) {
         return res.status(429).json({ detail: "Too many login attempts. Please wait and try again." });
@@ -442,9 +444,10 @@ function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpaySe
 
   router.post("/studio/staff", studioSec.requirePerm("staff.manage"), async (req, res, next) => {
     try {
-      const email = String(req.body?.email || "").trim().toLowerCase();
-      const name = String(req.body?.name || "").trim();
-      const roles = Array.isArray(req.body?.roles) ? Array.from(new Set(req.body.roles.filter((r) => ROLES[r]))) : [];
+      const parsed = parseStudioBody(staffCreateSchema, req.body);
+      const email = parsed.email;
+      const name = parsed.name;
+      const roles = Array.from(new Set(parsed.roles.filter((r) => ROLES[r])));
       if (!email || !name || roles.length === 0) {
         return res.status(400).json({ detail: "Valid name, email, and at least one role are required." });
       }
@@ -492,16 +495,17 @@ function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpaySe
     try {
       const target = await db.collection("staff").findOne({ id: req.params.id }, { projection: { _id: 0 } });
       if (!target) return res.status(404).json({ detail: "Staff account not found." });
+      const body = parseStudioBody(staffPatchSchema, req.body);
       const callerIsSuper = (req.staff.roles || []).includes("super_admin") && req.staff.status === "ACTIVE";
       const targetWasSuper = (target.roles || []).includes("super_admin");
       const upd = {};
 
-      if (req.body?.roles !== undefined) {
+      if (body.roles !== undefined) {
         if (target.id === req.staff.id) {
           await studioSec.audit("staff.self_role_denied", { actor: req.staff, req, outcome: "denied", targetType: "staff", targetId: target.email });
           return res.status(400).json({ detail: "You cannot change your own roles." });
         }
-        const roles = Array.isArray(req.body.roles) ? Array.from(new Set(req.body.roles.filter((r) => ROLES[r]))) : [];
+        const roles = Array.from(new Set(body.roles.filter((r) => ROLES[r])));
         if (roles.length === 0) {
           return res.status(400).json({ detail: "At least one valid role is required." });
         }
@@ -530,12 +534,12 @@ function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpaySe
         upd.roles = roles;
       }
 
-      if (typeof req.body?.name === "string" && req.body.name.trim()) upd.name = req.body.name.trim();
-      if (["ACTIVE", "DISABLED"].includes(req.body?.status)) {
-        if (target.id === req.staff.id && req.body.status === "DISABLED") {
+      if (typeof body.name === "string" && body.name.trim()) upd.name = body.name.trim();
+      if (["ACTIVE", "DISABLED"].includes(body.status)) {
+        if (target.id === req.staff.id && body.status === "DISABLED") {
           return res.status(400).json({ detail: "You cannot disable your own account." });
         }
-        if (req.body.status === "DISABLED" && targetWasSuper && target.status === "ACTIVE") {
+        if (body.status === "DISABLED" && targetWasSuper && target.status === "ACTIVE") {
           const otherSupers = await db.collection("staff").countDocuments({
             id: { $ne: target.id },
             status: "ACTIVE",
@@ -545,7 +549,7 @@ function createStudioAuthRouter({ db, config, studioSec, rateLimiter, razorpaySe
             return res.status(400).json({ detail: "The last active Super Admin cannot be disabled." });
           }
         }
-        upd.status = req.body.status;
+        upd.status = body.status;
       }
       if (Object.keys(upd).length === 0) {
         return res.status(400).json({ detail: "No valid staff changes supplied." });

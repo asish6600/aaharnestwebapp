@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const express = require("express");
 const { presentProduct, lowStock, discountPct, comboPricing } = require("../catalog-logic");
+const { validateSafeUrl } = require("../validators/studio-schemas");
 const {
   UploadError,
   safeJoinWithin,
@@ -115,8 +116,26 @@ function createStudioCatalogRouter({ db, config, studioSec }) {
         combo_items: Array.isArray(b.combo_items) ? b.combo_items : [],
         combo_discount_pct: Number(b.combo_discount_pct || 0),
         net_quantity: String(b.net_quantity || "").trim(),
-        image: String(b.image || "").trim(),
-        images: Array.isArray(b.images) ? b.images : [],
+        image: (() => {
+          try {
+            return validateSafeUrl(String(b.image || ""), { allowRelative: true, allowEmpty: true });
+          } catch (e) {
+            const err = new Error(e.message);
+            err.statusCode = 400;
+            throw err;
+          }
+        })(),
+        images: Array.isArray(b.images)
+          ? b.images.map((u) => {
+              try {
+                return validateSafeUrl(String(u || ""), { allowRelative: true, allowEmpty: false });
+              } catch (e) {
+                const err = new Error(e.message);
+                err.statusCode = 400;
+                throw err;
+              }
+            })
+          : [],
         odia_name: String(b.odia_name || "").trim(),
         status: b.status === "DRAFT" ? "DRAFT" : "PUBLISHED",
         admin_managed: true,
@@ -151,6 +170,17 @@ function createStudioCatalogRouter({ db, config, studioSec }) {
       const upd = { admin_managed: true, updated_at: new Date().toISOString() };
       for (const k of allowed) {
         if (b[k] !== undefined) upd[k] = b[k];
+      }
+      try {
+        if (upd.image !== undefined) {
+          upd.image = validateSafeUrl(String(upd.image || ""), { allowRelative: true, allowEmpty: true });
+        }
+        if (upd.images !== undefined) {
+          if (!Array.isArray(upd.images)) throw new Error("images must be an array.");
+          upd.images = upd.images.map((u) => validateSafeUrl(String(u || ""), { allowRelative: true, allowEmpty: false }));
+        }
+      } catch (e) {
+        return res.status(400).json({ detail: e.message });
       }
       if (upd.price !== undefined || upd.mrp !== undefined) {
         const nextPrice = Number(upd.price ?? existing.price);

@@ -183,6 +183,9 @@ test("Env config keeps SEED_ON_STARTUP=false by default and blocks startup seedi
     APP_ENV: "production",
     MONGO_URL: "mongodb+srv://user:pass@prod.example.net/aaharnest_prod",
     DB_NAME: "aaharnest_prod",
+    OTP_SECRET: "test_prod_otp_secret_32bytes_min",
+    STUDIO_SECRET_KEY: "test_prod_studio_secret_32bytes_min",
+    WEBHOOK_CRON_SECRET: "test_prod_cron_secret_32bytes_min",
     SEED_ON_STARTUP: "true",
   });
   assert.equal(prodForcedCfg.isProd, true);

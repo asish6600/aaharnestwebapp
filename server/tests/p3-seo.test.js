@@ -16,6 +16,8 @@ async function startServer({ dbState, envOverrides = {} } = {}) {
     MONGO_URL: "mongodb://127.0.0.1:27017/aaharnest_test",
     DB_NAME: "aaharnest_test",
     STUDIO_SECRET_KEY: "test_studio_secret_key_for_aes_gcm_32bytes",
+    OTP_SECRET: "test_otp_secret_key_for_seo_suite_32bytes",
+    WEBHOOK_CRON_SECRET: "test_webhook_cron_secret_key_32bytes",
     ...envOverrides,
   });
   const app = createApp({

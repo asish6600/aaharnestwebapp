@@ -53,11 +53,8 @@ function createAuthRouter({
     }),
     async (req, res, next) => {
       try {
-        const { email } = parseBody(authCheckSchema, req.body);
-        const user = await userRepo.findByEmail(email);
-        const exists = Boolean(user && user.account_status !== "DELETED");
-        const has_password = Boolean(user && user.password_hash);
-        res.json({ exists, has_password });
+        parseBody(authCheckSchema, req.body);
+        res.json({ ok: true, mode: "otp", exists: false, has_password: false });
       } catch (err) {
         next(err);
       }
@@ -177,10 +174,14 @@ function createAuthRouter({
         await db.collection("auth_otps").deleteMany({ email });
 
         let user = await userRepo.findByEmail(email);
+        if (user && user.account_status === "DELETED") {
+          return res.status(403).json({ detail: "This account has been permanently deleted." });
+        }
         if (!user) {
           user = await userRepo.createCustomer({ email, displayName: name || null });
         } else {
           user = await userRepo.markLoginVerified(user, name || null);
+          await sessionService.revokeAllSessions(user.id);
         }
 
         const token = await sessionService.createSession(user.id, { userAgent: req.get("User-Agent") });
@@ -209,6 +210,9 @@ function createAuthRouter({
       if (!user || !user.password_hash || !(await verifyPassword(user.password_hash, password))) {
         return res.status(401).json({ detail: "Incorrect email or password." });
       }
+      if (user.account_status === "DELETED") {
+        return res.status(403).json({ detail: "This account has been permanently deleted." });
+      }
 
       const activeUser = await userRepo.reactivateIfPending(user);
       const token = await sessionService.createSession(activeUser.id, { userAgent: req.get("User-Agent") });
@@ -223,7 +227,9 @@ function createAuthRouter({
 
   router.post("/logout", async (req, res, next) => {
     try {
-      const token = req.cookies?.an_session;
+      const authHeader = req.get("Authorization") || "";
+      const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+      const token = req.cookies?.an_session || bearer;
       if (token) await sessionService.revokeSession(token);
       clearAuthCookies(req, res, config);
       res.json({ status: "ok" });
@@ -337,6 +343,9 @@ function createAuthRouter({
         }
         await db.collection("auth_otps").deleteMany({ email });
         const user = await userRepo.findByEmail(email);
+        if (user && user.account_status === "DELETED") {
+          return res.status(403).json({ detail: "This account has been permanently deleted." });
+        }
         if (user) {
           await userRepo.updatePassword(user.id, await hashPassword(new_password));
           await sessionService.revokeAllSessions(user.id);
