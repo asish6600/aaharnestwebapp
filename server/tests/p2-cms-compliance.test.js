@@ -678,3 +678,143 @@ test("P2.8 Search Insights analytics: logs alias & zero-result searches, aggrega
     await srv.close();
   }
 });
+
+test("P2.1 Hardening: >20 legal versions monotonic, trust-mark enabled preserved, and escalation assignee RBAC", async () => {
+  const state = await createMockState();
+  const srv = await startServer({ dbState: state });
+
+  try {
+    const admin = await seedLoginStaff(new Client(srv.baseUrl), state.db, {
+      email: "super@aaharnest.com",
+      roles: ["super_admin"],
+    });
+    const supportAgent = await seedLoginStaff(new Client(srv.baseUrl), state.db, {
+      email: "sup-ok@aaharnest.com",
+      roles: ["customer_support"],
+    });
+    const orderMgr = await seedLoginStaff(new Client(srv.baseUrl), state.db, {
+      email: "order-unauth@aaharnest.com",
+      roles: ["order_manager"],
+    });
+
+    const inactiveSupportId = crypto.randomUUID();
+    await state.db.collection("staff").insertOne({
+      id: inactiveSupportId,
+      email: "inactive-sup@aaharnest.com",
+      name: "Inactive Support",
+      roles: ["customer_support"],
+      status: "DISABLED",
+      password_hash: await hashPassword("Strong!Password2026"),
+      must_change_password: false,
+      mfa_enabled: false,
+      created_at: new Date().toISOString(),
+    });
+
+    const adminDoc = await state.db.collection("staff").findOne({ email: "super@aaharnest.com" });
+    const supportDoc = await state.db.collection("staff").findOne({ email: "sup-ok@aaharnest.com" });
+    const orderMgrDoc = await state.db.collection("staff").findOne({ email: "order-unauth@aaharnest.com" });
+
+    // 1. Legal policy version counter remains monotonically increasing past 20 retained snapshots
+    const publishedVersions = [];
+    for (let i = 1; i <= 23; i++) {
+      const dr = await admin.req("PUT", "/api/studio/legal/terms/draft", {
+        body: { title: `Terms Revision ${i}`, intro: `Intro ${i}`, sections: [{ heading: "Clause", body: `Body ${i}` }] },
+      });
+      assert.equal(dr.status, 200);
+      const pb = await admin.req("POST", "/api/studio/legal/terms/publish");
+      assert.equal(pb.status, 200);
+      assert.equal(pb.data.published.version, i);
+      assert.ok(pb.data.published.published_at);
+      publishedVersions.push(pb.data.published.version);
+    }
+    assert.equal(new Set(publishedVersions).size, 23);
+    assert.deepEqual(publishedVersions.slice(-3), [21, 22, 23]);
+
+    const termsPage = await admin.req("GET", "/api/studio/legal/terms");
+    assert.equal(termsPage.status, 200);
+    assert.equal(termsPage.data.page.versions.length, 20);
+    assert.equal(termsPage.data.page.versions[0].version, 4);
+    assert.equal(termsPage.data.page.versions[19].version, 23);
+    assert.equal(termsPage.data.page.published.version, 23);
+    assert.equal(termsPage.data.page.published.title, "Terms Revision 23");
+
+    // 2. Trust Mark enabled-state preservation when enabled is omitted
+    const disableRes = await admin.req("PUT", "/api/studio/trust-marks/iso9001", {
+      body: { number: "ISO-9001-AAA", valid_until: "2099-12-31", enabled: false },
+    });
+    assert.equal(disableRes.status, 200);
+    assert.equal(disableRes.data.mark.enabled, false);
+
+    // Omitting enabled must NOT flip false back to true
+    const keepDisabled = await admin.req("PUT", "/api/studio/trust-marks/iso9001", {
+      body: { number: "ISO-9001-BBB", valid_until: "2099-12-31" },
+    });
+    assert.equal(keepDisabled.status, 200);
+    assert.equal(keepDisabled.data.mark.enabled, false);
+    assert.equal(keepDisabled.data.mark.number, "ISO-9001-BBB");
+
+    // Explicitly enabling works, and omitting enabled thereafter preserves true
+    const enableRes = await admin.req("PUT", "/api/studio/trust-marks/iso9001", {
+      body: { number: "ISO-9001-BBB", valid_until: "2099-12-31", enabled: true },
+    });
+    assert.equal(enableRes.status, 200);
+    assert.equal(enableRes.data.mark.enabled, true);
+
+    const keepEnabled = await admin.req("PUT", "/api/studio/trust-marks/iso9001", {
+      body: { number: "ISO-9001-CCC", valid_until: "2099-12-31" },
+    });
+    assert.equal(keepEnabled.status, 200);
+    assert.equal(keepEnabled.data.mark.enabled, true);
+
+    // Non-boolean enabled rejected cleanly
+    const badBool = await admin.req("PUT", "/api/studio/trust-marks/iso9001", {
+      body: { number: "ISO-9001-CCC", enabled: "true" },
+    });
+    assert.equal(badBool.status, 400);
+
+    // 3. Direct API escalation rejects unauthorized and inactive staff assignees, allows support & super_admin
+    const cust = new Client(srv.baseUrl);
+    await cust.req("GET", "/api/csrf");
+    const chat = await cust.req("POST", "/api/support/chat/start", {
+      body: { name: "Hardening Tester", email: "hardening@example.com", phone: "9876543211", lang: "en" },
+    });
+    const chatId = chat.data.chat_id;
+
+    const unauthEsc = await supportAgent.req("POST", `/api/studio/chats/${chatId}/escalate`, {
+      body: { summary: "Try assigning order_manager", intent: "OTHER", assigned_to: orderMgrDoc.id },
+    });
+    assert.equal(unauthEsc.status, 403);
+
+    const inactiveEsc = await supportAgent.req("POST", `/api/studio/chats/${chatId}/escalate`, {
+      body: { summary: "Try assigning disabled support", intent: "OTHER", assigned_to: inactiveSupportId },
+    });
+    assert.equal(inactiveEsc.status, 400);
+
+    const okSupEsc = await supportAgent.req("POST", `/api/studio/chats/${chatId}/escalate`, {
+      body: { summary: "Assign authorized customer_support", intent: "DAMAGED", assigned_to: supportDoc.id },
+    });
+    assert.equal(okSupEsc.status, 200);
+    assert.equal(okSupEsc.data.ticket.assigned_to, supportDoc.id);
+    assert.equal(okSupEsc.data.ticket.assigned_to_email, "sup-ok@aaharnest.com");
+
+    // Reassignment via PATCH /escalation rejects unauthorized & inactive staff, succeeds for super_admin
+    const unauthPatch = await supportAgent.req("PATCH", `/api/studio/chats/${chatId}/escalation`, {
+      body: { assigned_to: orderMgrDoc.id },
+    });
+    assert.equal(unauthPatch.status, 403);
+
+    const inactivePatch = await supportAgent.req("PATCH", `/api/studio/chats/${chatId}/escalation`, {
+      body: { assigned_to: inactiveSupportId },
+    });
+    assert.equal(inactivePatch.status, 400);
+
+    const okAdminPatch = await supportAgent.req("PATCH", `/api/studio/chats/${chatId}/escalation`, {
+      body: { escalation_status: "IN_REVIEW", assigned_to: adminDoc.id },
+    });
+    assert.equal(okAdminPatch.status, 200);
+    assert.equal(okAdminPatch.data.chat.assigned_to, adminDoc.id);
+    assert.equal(okAdminPatch.data.chat.assigned_to_email, "super@aaharnest.com");
+  } finally {
+    await srv.close();
+  }
+});

@@ -921,7 +921,10 @@ function createStudioCmsRouter({ client, db, config, studioSec, supportsTransact
       if (!page || !page.draft) {
         return res.status(400).json({ detail: "Save a draft before publishing." });
       }
-      const nextVersion = Array.isArray(page.versions) ? page.versions.length + 1 : 1;
+      const versions = Array.isArray(page.versions) ? page.versions : [];
+      const maxVersion = versions.reduce((m, v) => Math.max(m, Number(v?.version) || 0), 0);
+      const publishedVersion = Number(page.published?.version) || 0;
+      const nextVersion = Math.max(maxVersion, publishedVersion, versions.length) + 1;
       const pub = {
         ...page.draft,
         version: nextVersion,
@@ -1207,8 +1210,14 @@ function createStudioCmsRouter({ client, db, config, studioSec, supportsTransact
       if (validUntil && !/^\d{4}-\d{2}-\d{2}$/.test(validUntil)) {
         return res.status(400).json({ detail: "Valid-until must be a date (YYYY-MM-DD)." });
       }
-      const enabled = b.enabled !== false;
       const before = (await loadStudioTrustMarks())[k];
+      let enabled = before.enabled;
+      if (b.enabled !== undefined) {
+        if (typeof b.enabled !== "boolean") {
+          return res.status(400).json({ detail: "enabled must be a boolean." });
+        }
+        enabled = b.enabled;
+      }
       const nowIso = new Date().toISOString();
       await db.collection("app_config").updateOne(
         { key: "trust_marks" },

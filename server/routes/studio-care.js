@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const express = require("express");
 const { presentProduct, lowStock } = require("../catalog-logic");
+const { staffHasPerm } = require("../security/studio-auth");
 
 const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"];
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"];
@@ -28,6 +29,30 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
     } finally {
       await session.endSession();
     }
+  }
+
+  /**
+   * Resolves a staff assignee for support/escalation routes, rejecting inactive
+   * accounts and staff without support.manage or super_admin authorization.
+   */
+  async function resolveAuthorizedSupportAssignee(rawStaffId) {
+    const id = String(rawStaffId || "").trim();
+    if (!id) return null;
+    const candidate = await db
+      .collection("staff")
+      .findOne({ id }, { projection: { _id: 0, id: 1, name: 1, email: 1, status: 1, roles: 1 } });
+    if (!candidate || candidate.status !== "ACTIVE") {
+      const err = new Error("Selected staff assignee was not found or is inactive.");
+      err.statusCode = 400;
+      throw err;
+    }
+    const isSuperAdmin = Array.isArray(candidate.roles) && candidate.roles.includes("super_admin");
+    if (!isSuperAdmin && !staffHasPerm(candidate, "support.manage")) {
+      const err = new Error("Selected staff member is not authorized for support assignment.");
+      err.statusCode = 403;
+      throw err;
+    }
+    return candidate;
   }
 
   // ---------------- ANALYTICS & DASHBOARD ----------------
@@ -512,13 +537,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
       const intent = String(b.intent || "OTHER").trim().slice(0, 40) || "OTHER";
       const priority = PRIORITIES.includes(b.priority) ? b.priority : "HIGH";
 
-      let assignee = null;
-      if (b.assigned_to) {
-        assignee = await db
-          .collection("staff")
-          .findOne({ id: String(b.assigned_to), status: "ACTIVE" }, { projection: { _id: 0, id: 1, name: 1, email: 1 } });
-        if (!assignee) return res.status(400).json({ detail: "Selected staff assignee was not found." });
-      }
+      const assignee = b.assigned_to ? await resolveAuthorizedSupportAssignee(b.assigned_to) : null;
 
       const msgs = await db.collection("chat_messages").find({ chat_id: chat.id }, { projection: { _id: 0 } }).sort({ at: 1 }).limit(500).toArray();
       const transcript = msgs.map((m) => ({ role: m.role, text: m.text, at: m.at }));
@@ -634,10 +653,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
           upd.assigned_to = null;
           upd.assigned_to_email = null;
         } else {
-          const staffDoc = await db
-            .collection("staff")
-            .findOne({ id: String(b.assigned_to), status: "ACTIVE" }, { projection: { _id: 0, id: 1, email: 1 } });
-          if (!staffDoc) return res.status(400).json({ detail: "Assignee staff account not found." });
+          const staffDoc = await resolveAuthorizedSupportAssignee(b.assigned_to);
           upd.assigned_to = staffDoc.id;
           upd.assigned_to_email = staffDoc.email;
         }
@@ -653,6 +669,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
       const fresh = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0 } });
       return res.json({ chat: fresh });
     } catch (err) {
+      if (err.statusCode) return res.status(err.statusCode).json({ detail: err.message });
       return next(err);
     }
   });
