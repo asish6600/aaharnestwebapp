@@ -210,10 +210,15 @@ function createSearchService({ db }) {
 
   async function logSearch(q, results) {
     try {
+      const hits = Array.isArray(results) ? results : [];
       await db.collection("search_logs").insertOne({
+        q: String(q || "").slice(0, 120),
         query: q,
-        norm: normalize(q),
-        result_count: (results || []).length,
+        norm: normalize(q).slice(0, 120),
+        results: hits.length,
+        result_count: hits.length,
+        zero: hits.length === 0,
+        alias_hit: hits.some((h) => h.match_type === "alias" || h.match_type === "local"),
         at: new Date().toISOString(),
       });
     } catch {

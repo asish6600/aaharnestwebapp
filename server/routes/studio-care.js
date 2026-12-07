@@ -4,14 +4,31 @@ const { presentProduct, lowStock } = require("../catalog-logic");
 
 const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"];
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"];
+const ESCALATION_STATUSES = ["NONE", "ESCALATED", "IN_REVIEW", "RESOLVED"];
 const G_STATUSES = ["RECEIVED", "ACKNOWLEDGED", "UNDER_REVIEW", "RESOLVED", "CLOSED"];
 
 function escapeRegex(s) {
   return String(s || "").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function createStudioCareRouter({ db, studioSec, emailService }) {
+function createStudioCareRouter({ client, db, studioSec, emailService, supportsTransactions }) {
   const router = express.Router();
+
+  async function withTx(fn) {
+    if (!supportsTransactions?.() || !client) {
+      return fn(undefined);
+    }
+    const session = client.startSession();
+    try {
+      let out;
+      await session.withTransaction(async () => {
+        out = await fn(session);
+      });
+      return out;
+    } finally {
+      await session.endSession();
+    }
+  }
 
   // ---------------- ANALYTICS & DASHBOARD ----------------
   router.get("/studio/dashboard", studioSec.requirePerm("dashboard.view"), async (req, res, next) => {
@@ -215,10 +232,29 @@ function createStudioCareRouter({ db, studioSec, emailService }) {
         if (["RESOLVED", "CLOSED"].includes(b.status) && !t.resolved_at) upd.resolved_at = nowIso;
       }
       if (b.priority && PRIORITIES.includes(b.priority)) upd.priority = b.priority;
-      if (b.assigned_to !== undefined) upd.assigned_to = b.assigned_to || null;
+      if (b.assigned_to !== undefined) {
+        if (!b.assigned_to) {
+          upd.assigned_to = null;
+          upd.assigned_to_email = null;
+        } else {
+          const assignee = await db.collection("staff").findOne(
+            { id: String(b.assigned_to), status: "ACTIVE" },
+            { projection: { _id: 0, id: 1, email: 1, name: 1 } }
+          );
+          if (!assignee) return res.status(400).json({ detail: "Assignee staff account not found." });
+          upd.assigned_to = assignee.id;
+          upd.assigned_to_email = assignee.email;
+        }
+      }
+      if (b.escalation_status && ESCALATION_STATUSES.includes(b.escalation_status)) {
+        upd.escalation_status = b.escalation_status;
+      }
       if (b.escalated !== undefined) {
         upd.escalated = Boolean(b.escalated);
-        if (b.escalated) upd.priority = "URGENT";
+        if (b.escalated) {
+          upd.priority = upd.priority || "URGENT";
+          upd.escalation_status = upd.escalation_status || "ESCALATED";
+        }
       }
       const push = b.internal_note?.trim()
         ? { notes: { at: nowIso, by: req.staff.email, note: b.internal_note.trim(), internal: true } }
@@ -404,20 +440,28 @@ function createStudioCareRouter({ db, studioSec, emailService }) {
       const q = {};
       if (req.query.q) {
         const rx = { $regex: escapeRegex(req.query.q), $options: "i" };
-        q.$or = [{ "customer.name": rx }, { "customer.email": rx }];
+        q.$or = [{ "customer.name": rx }, { "customer.email": rx }, { id: rx }];
       }
       const page = Math.max(1, Number(req.query.page || 1));
       const size = Math.min(100, Math.max(5, Number(req.query.page_size || 20)));
       const total = await db.collection("chat_sessions").countDocuments(q);
-      const items = await db
+      const rawItems = await db
         .collection("chat_sessions")
         .find(q, { projection: { _id: 0 } })
         .sort({ updated_at: -1 })
         .skip((page - 1) * size)
         .limit(size)
         .toArray();
+      const items = [];
+      for (const r of rawItems) {
+        const message_count = await db.collection("chat_messages").countDocuments({ chat_id: r.id });
+        const ticket_count = await db.collection("support_tickets").countDocuments({ chat_id: r.id });
+        items.push({ ...r, message_count, ticket_count });
+      }
       const totalChats = await db.collection("chat_sessions").countDocuments({});
-      const ticketsFromAi = await db.collection("support_tickets").countDocuments({ source: { $in: ["ai_chat", "chatbot"] } });
+      const ticketsFromAi = await db
+        .collection("support_tickets")
+        .countDocuments({ $or: [{ source: { $in: ["ai_chat", "chatbot", "AI_CHAT", "AI_CHAT_ESCALATED"] } }, { chat_id: { $ne: null } }] });
       const escalated = await db.collection("support_tickets").countDocuments({ escalated: true });
       res.json({
         items,
@@ -428,7 +472,7 @@ function createStudioCareRouter({ db, studioSec, emailService }) {
           escalated,
         },
         guardrails: AI_GUARDRAILS,
-        escalation_enabled: false,
+        escalation_enabled: true,
       });
     } catch (err) {
       next(err);
@@ -442,67 +486,174 @@ function createStudioCareRouter({ db, studioSec, emailService }) {
       const messages = await db.collection("chat_messages").find({ chat_id: chat.id }, { projection: { _id: 0 } }).sort({ at: 1 }).toArray();
       const tickets = await db
         .collection("support_tickets")
-        .find({ chat_id: chat.id }, { projection: { _id: 0, ticket_number: 1, status: 1 } })
+        .find({ chat_id: chat.id }, { projection: { _id: 0, ticket_number: 1, status: 1, priority: 1, escalated: 1, escalation_status: 1, assigned_to: 1, assigned_to_email: 1 } })
         .toArray();
-      return res.json({ chat, messages, tickets, escalation_enabled: false });
+      const assignees = await db
+        .collection("staff")
+        .find({ status: "ACTIVE", roles: { $in: ["super_admin", "customer_support"] } }, { projection: { _id: 0, id: 1, name: 1, email: 1 } })
+        .sort({ name: 1 })
+        .toArray();
+      return res.json({ chat, messages, tickets, assignees, escalation_enabled: true });
     } catch (err) {
       return next(err);
     }
   });
 
-  router.get("/studio/trust-marks", studioSec.requirePerm("documents.manage", "legal.manage"), async (_req, res, next) => {
+  router.post("/studio/chats/:id/escalate", studioSec.requirePerm("chatbot.manage"), async (req, res, next) => {
     try {
-      const doc = (await db.collection("app_config").findOne({ key: "trust_marks" }, { projection: { _id: 0 } })) || {};
-      res.json({ marks: doc.value || {} });
-    } catch (err) {
-      next(err);
-    }
-  });
+      const chat = await db.collection("chat_sessions").findOne({ id: req.params.id }, { projection: { _id: 0 } });
+      if (!chat) return res.status(404).json({ detail: "Conversation not found." });
 
-  router.put("/studio/trust-marks/:key", studioSec.requirePerm("documents.manage", "legal.manage"), async (req, res, next) => {
-    try {
-      const k = String(req.params.key || "").trim();
-      if (!["fssai", "iso22000", "iso9001"].includes(k)) {
-        return res.status(400).json({ detail: "Unknown trust mark key." });
+      const b = req.body || {};
+      const summary = String(b.summary || "").trim();
+      if (summary.length < 5 || summary.length > 1000) {
+        return res.status(400).json({ detail: "Provide an escalation summary (5–1000 characters)." });
       }
-      const num = String(req.body?.number || "").trim();
-      if (k === "fssai" && num && !/^\d{14}$/.test(num)) {
-        return res.status(400).json({ detail: "An FSSAI licence number has exactly 14 digits." });
+      const intent = String(b.intent || "OTHER").trim().slice(0, 40) || "OTHER";
+      const priority = PRIORITIES.includes(b.priority) ? b.priority : "HIGH";
+
+      let assignee = null;
+      if (b.assigned_to) {
+        assignee = await db
+          .collection("staff")
+          .findOne({ id: String(b.assigned_to), status: "ACTIVE" }, { projection: { _id: 0, id: 1, name: 1, email: 1 } });
+        if (!assignee) return res.status(400).json({ detail: "Selected staff assignee was not found." });
       }
-      const doc = (await db.collection("app_config").findOne({ key: "trust_marks" }, { projection: { _id: 0 } })) || {};
-      const nextVal = { ...(doc.value || {}), [k]: { ...(doc.value?.[k] || {}), ...req.body, number: num } };
-      await db.collection("app_config").updateOne({ key: "trust_marks" }, { $set: { key: "trust_marks", value: nextVal } }, { upsert: true });
-      await studioSec.audit("trust_mark.updated", { actor: req.staff, req, targetId: k });
-      return res.json({ marks: nextVal });
+
+      const msgs = await db.collection("chat_messages").find({ chat_id: chat.id }, { projection: { _id: 0 } }).sort({ at: 1 }).limit(500).toArray();
+      const transcript = msgs.map((m) => ({ role: m.role, text: m.text, at: m.at }));
+      const nowIso = new Date().toISOString();
+
+      let ticketDoc;
+      const requestedTkt = b.ticket_number ? String(b.ticket_number).trim().toUpperCase() : "";
+
+      await withTx(async (session) => {
+        const opts = session ? { session } : {};
+        if (requestedTkt) {
+          const existing = await db.collection("support_tickets").findOne({ ticket_number: requestedTkt }, { projection: { _id: 0 }, ...(session ? { session } : {}) });
+          if (!existing) {
+            const err = new Error("Linked support ticket not found.");
+            err.statusCode = 404;
+            throw err;
+          }
+          const upd = {
+            chat_id: chat.id,
+            escalated: true,
+            escalation_status: "ESCALATED",
+            priority,
+            summary: existing.summary || summary,
+            transcript,
+            updated_at: nowIso,
+            ...(assignee ? { assigned_to: assignee.id, assigned_to_email: assignee.email } : {}),
+          };
+          await db.collection("support_tickets").updateOne(
+            { ticket_number: requestedTkt },
+            {
+              $set: upd,
+              $push: { notes: { at: nowIso, by: req.staff.email, note: `Escalated from chat: ${summary}`, internal: true } },
+            },
+            opts
+          );
+          ticketDoc = await db.collection("support_tickets").findOne({ ticket_number: requestedTkt }, { projection: { _id: 0 }, ...(session ? { session } : {}) });
+        } else {
+          const ticketNumber = `TKT-${nowIso.slice(2, 10).replace(/-/g, "")}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
+          ticketDoc = {
+            id: crypto.randomUUID(),
+            ticket_number: ticketNumber,
+            chat_id: chat.id,
+            source: "AI_CHAT_ESCALATED",
+            category: intent,
+            intent,
+            email: chat.customer?.email || null,
+            name: chat.customer?.name || "Customer",
+            customer_name: chat.customer?.name || "Customer",
+            order_numbers: chat.order_numbers || [],
+            status: "OPEN",
+            priority,
+            escalated: true,
+            escalation_status: "ESCALATED",
+            assigned_to: assignee?.id || null,
+            assigned_to_email: assignee?.email || null,
+            summary,
+            transcript,
+            notes: [{ at: nowIso, by: req.staff.email, note: "Escalated from chatbot transcript", internal: true }],
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          await db.collection("support_tickets").insertOne({ ...ticketDoc }, opts);
+        }
+
+        await db.collection("chat_sessions").updateOne(
+          { id: chat.id },
+          {
+            $set: {
+              escalated: true,
+              escalation_status: "ESCALATED",
+              assigned_to: assignee?.id || chat.assigned_to || null,
+              assigned_to_email: assignee?.email || chat.assigned_to_email || null,
+              updated_at: nowIso,
+            },
+            $addToSet: { ticket_numbers: ticketDoc.ticket_number },
+          },
+          opts
+        );
+      });
+
+      await studioSec.audit("chat.escalated", {
+        actor: req.staff,
+        req,
+        targetType: "ticket",
+        targetId: ticketDoc.ticket_number,
+        after: { chat_id: chat.id, escalation_status: "ESCALATED", assigned_to: assignee?.email || null },
+      });
+
+      const updatedChat = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0 } });
+      return res.json({ ticket_number: ticketDoc.ticket_number, ticket: ticketDoc, chat: updatedChat });
     } catch (err) {
+      if (err.statusCode) return res.status(err.statusCode).json({ detail: err.message });
       return next(err);
     }
   });
 
-  router.get("/studio/faqs", studioSec.requirePerm("content.manage"), async (_req, res, next) => {
+  router.patch("/studio/chats/:id/escalation", studioSec.requirePerm("chatbot.manage"), async (req, res, next) => {
     try {
-      const items = await db.collection("faqs").find({ deleted: { $ne: true } }, { projection: { _id: 0 } }).sort({ order: 1 }).toArray();
-      res.json({ items });
+      const chat = await db.collection("chat_sessions").findOne({ id: req.params.id }, { projection: { _id: 0 } });
+      if (!chat) return res.status(404).json({ detail: "Conversation not found." });
+      const b = req.body || {};
+      const nowIso = new Date().toISOString();
+      const upd = { updated_at: nowIso };
+      if (b.escalation_status) {
+        if (!ESCALATION_STATUSES.includes(b.escalation_status)) {
+          return res.status(400).json({ detail: "Invalid escalation status." });
+        }
+        upd.escalation_status = b.escalation_status;
+        upd.escalated = b.escalation_status !== "NONE" && b.escalation_status !== "RESOLVED";
+      }
+      if (b.assigned_to !== undefined) {
+        if (!b.assigned_to) {
+          upd.assigned_to = null;
+          upd.assigned_to_email = null;
+        } else {
+          const staffDoc = await db
+            .collection("staff")
+            .findOne({ id: String(b.assigned_to), status: "ACTIVE" }, { projection: { _id: 0, id: 1, email: 1 } });
+          if (!staffDoc) return res.status(400).json({ detail: "Assignee staff account not found." });
+          upd.assigned_to = staffDoc.id;
+          upd.assigned_to_email = staffDoc.email;
+        }
+      }
+      await db.collection("chat_sessions").updateOne({ id: chat.id }, { $set: upd });
+      await studioSec.audit("chat.escalation_updated", {
+        actor: req.staff,
+        req,
+        targetType: "chat",
+        targetId: chat.id,
+        after: upd,
+      });
+      const fresh = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0 } });
+      return res.json({ chat: fresh });
     } catch (err) {
-      next(err);
-    }
-  });
-
-  router.get("/studio/legal", studioSec.requirePerm("legal.manage"), async (_req, res, next) => {
-    try {
-      const items = await db.collection("legal_pages").find({}, { projection: { _id: 0 } }).toArray();
-      res.json({ items });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.get("/admin/campaigns", studioSec.requirePerm("content.manage"), async (_req, res, next) => {
-    try {
-      const campaigns = await db.collection("campaigns").find({}, { projection: { _id: 0 } }).toArray();
-      res.json({ campaigns });
-    } catch (err) {
-      next(err);
+      return next(err);
     }
   });
 

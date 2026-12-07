@@ -2,8 +2,11 @@ const crypto = require("crypto");
 const path = require("path");
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PDF_SIG = Buffer.from("%PDF-", "ascii");
 const ALLOWED_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ALLOWED_DOC_MIMES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
 const MAX_DEFAULT_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_DOC_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_DEFAULT_FILES = 8;
 
 class UploadError extends Error {
@@ -70,6 +73,47 @@ function validateImageUpload({ buffer, contentType, originalName, maxFileBytes =
   const detected = detectImageFormat(buffer);
   if (!detected || detected.mime !== claimedMime) {
     throw new UploadError(400, "File content does not match a valid JPEG, PNG, or WEBP image.");
+  }
+  return {
+    mime: detected.mime,
+    ext: detected.ext,
+    size: buffer.length,
+    sha256: crypto.createHash("sha256").update(buffer).digest("hex"),
+    originalName: safeDisplayFilename(originalName),
+  };
+}
+
+function detectComplianceDocFormat(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 5) return null;
+  if (buf.subarray(0, 5).equals(PDF_SIG)) {
+    return { mime: "application/pdf", ext: ".pdf" };
+  }
+  return detectImageFormat(buf);
+}
+
+function validateComplianceDocUpload({ buffer, contentType, originalName, maxFileBytes = MAX_DOC_FILE_BYTES }) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new UploadError(400, "Uploaded document file is empty.");
+  }
+  if (buffer.length > maxFileBytes) {
+    throw new UploadError(413, `Document exceeds maximum size of ${Math.round(maxFileBytes / (1024 * 1024))} MB.`);
+  }
+  const rawExt = path.extname(String(originalName || "")).toLowerCase();
+  const extAllowed = [".pdf", ".png", ".jpg", ".jpeg", ".webp"].includes(rawExt);
+  if (!extAllowed) {
+    throw new UploadError(400, "Allowed formats: PDF, PNG, JPG, or WEBP.");
+  }
+  const claimedMime = normalizeClaimedMime(contentType);
+  if (claimedMime && !ALLOWED_DOC_MIMES.has(claimedMime)) {
+    throw new UploadError(400, "Allowed MIME types: application/pdf, image/png, image/jpeg, image/webp.");
+  }
+  const detected = detectComplianceDocFormat(buffer);
+  if (!detected) {
+    throw new UploadError(400, "File signature does not match a valid PDF, JPEG, PNG, or WEBP.");
+  }
+  const normalizedRawExt = rawExt === ".jpeg" ? ".jpg" : rawExt;
+  if (detected.ext !== normalizedRawExt || (claimedMime && detected.mime !== claimedMime)) {
+    throw new UploadError(400, "File content does not match its filename extension or type.");
   }
   return {
     mime: detected.mime,
@@ -170,11 +214,15 @@ function parseMultipartForm(bodyBuffer, contentTypeHeader, { maxFileBytes = MAX_
 
 module.exports = {
   ALLOWED_MIMES,
+  ALLOWED_DOC_MIMES,
   MAX_DEFAULT_FILE_BYTES,
+  MAX_DOC_FILE_BYTES,
   UploadError,
   detectImageFormat,
+  detectComplianceDocFormat,
   safeDisplayFilename,
   safeJoinWithin,
   validateImageUpload,
+  validateComplianceDocUpload,
   parseMultipartForm,
 };

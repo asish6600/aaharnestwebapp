@@ -589,5 +589,6 @@ function createCatalogRepo({ db, searchService }) {
 
 module.exports = {
   createCatalogRepo,
+  parseCampaignTime,
   isCampaignLive,
 };

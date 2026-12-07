@@ -28,6 +28,7 @@ const { createStudioAuthRouter } = require("./studio-auth");
 const { createStudioCatalogRouter } = require("./studio-catalog");
 const { createStudioOrdersRouter } = require("./studio-orders");
 const { createStudioCareRouter } = require("./studio-care");
+const { createStudioCmsRouter } = require("./studio-cms");
 
 function createApiRouter({
   config,
@@ -155,7 +156,8 @@ function createApiRouter({
         supportsTransactions: supportsTx,
       })
     );
-    r.use("/", createStudioCareRouter({ db, studioSec, emailService }));
+    r.use("/", createStudioCareRouter({ client, db, studioSec, emailService, supportsTransactions: supportsTx }));
+    r.use("/", createStudioCmsRouter({ client, db, config, studioSec, supportsTransactions: supportsTx }));
 
     // Unimplemented advanced growth/legacy studio endpoints fail closed with 501 JSON
     r.all("/studio/{*path}", (_req, res) => {

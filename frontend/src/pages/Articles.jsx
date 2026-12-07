@@ -36,8 +36,9 @@ export function ArticleDetail() {
   const [d, setD] = useState(null);
   useEffect(() => { api.get(`/articles/${slug}`).then((r) => setD(r.data)).catch(() => setD(false)); }, [slug]);
   useSEO(d && d.article ? {
-    title: `${d.article.title} · AaharNest`, description: d.article.summary,
-    jsonLd: { "@context": "https://schema.org", "@type": "Article", headline: d.article.title, description: d.article.summary, image: d.article.image ? siteOrigin() + d.article.image : undefined,
+    title: d.article.seo_title || `${d.article.title} · AaharNest`,
+    description: d.article.seo_description || d.article.summary,
+    jsonLd: { "@context": "https://schema.org", "@type": "Article", headline: d.article.seo_title || d.article.title, description: d.article.seo_description || d.article.summary, image: d.article.image ? siteOrigin() + d.article.image : undefined,
       author: { "@type": "Organization", name: d.article.author || "AaharNest Editorial Team" }, publisher: { "@type": "Organization", name: "AaharNest", logo: { "@type": "ImageObject", url: `${siteOrigin()}/icon-512.png` } },
       datePublished: d.article.created_at, dateModified: d.article.updated_at || d.article.created_at, mainEntityOfPage: `${siteOrigin()}${window.location.pathname}` },
     breadcrumbs: [{ name: "Home", path: "" }, { name: "Articles", path: "/articles" }, { name: d.article.title, path: `/articles/${d.article.slug}` }],

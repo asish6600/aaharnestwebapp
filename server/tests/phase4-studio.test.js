@@ -684,7 +684,7 @@ test("Stage 4 Studio Contracts, RBAC Escalation Guards, PII Masking & Secure Fil
     assert.ok(Array.isArray(chatsRes.data.guardrails));
     assert.equal(typeof chatsRes.data.stats.tickets_from_ai, "number");
     assert.equal(typeof chatsRes.data.stats.escalated, "number");
-    assert.equal(chatsRes.data.escalation_enabled, false);
+    assert.equal(chatsRes.data.escalation_enabled, true);
 
     // 2. Super-admin self-role edit & last super-admin lockout protection
     const saDoc = staffRes.data.staff.find((s) => s.email === "super1@aaharnest.com");

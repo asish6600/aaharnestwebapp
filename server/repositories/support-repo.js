@@ -274,24 +274,27 @@ function createSupportRepo({ db, config, emailService = null }) {
     const defaults = {
       fssai: { key: "fssai", title: "FSSAI Licensed", subtitle: "Food Safety and Standards Authority of India" },
       iso22000: { key: "iso22000", title: "ISO 22000", subtitle: "Food Safety Management System" },
+      iso9001: { key: "iso9001", title: "ISO 9001", subtitle: "Quality Management System (QMS)" },
     };
+    const demoNumbers = new Set(["10026XXXXXXXXX", "IN-22000-1234", "IN-9001-1234"]);
     const today = new Date().toISOString().slice(0, 10);
     const marks = [];
     for (const [k, meta] of Object.entries(defaults)) {
       const v = saved[k] || {};
-      const num = v.number || "";
-      const until = v.valid_until || "";
-      const placeholder = !num;
+      const num = String(v.number || "").trim();
+      const until = String(v.valid_until || "").trim();
+      const placeholder = !num || demoNumbers.has(num.toUpperCase());
       const expired = Boolean(until) && until < today;
       const enabled = v.enabled !== false;
-      if (enabled && (previewHost || (!placeholder && !expired))) {
+      // Expired marks are never shown; placeholder marks only render as samples on non-prod preview hosts
+      if (enabled && !expired && (previewHost || !placeholder)) {
         marks.push({
           key: k,
           title: meta.title,
           subtitle: meta.subtitle,
           number: placeholder ? "" : num,
           logo_url: v.logo_url || "",
-          placeholder: placeholder || expired,
+          placeholder,
         });
       }
     }

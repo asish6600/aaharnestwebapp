@@ -41,7 +41,7 @@ export const NAV = [
     { to: "coins", label: "AaharNest Coins", icon: Coins, perm: ["settings.manage"], el: lazy(() => import("@/studio/pages/CoinsAdmin")) },
   ]},
   { group: "Growth", items: [
-    { to: "growth-seo", label: "Search & AI Growth Studio", icon: TrendingUp, perm: ["seo.manage"], el: lazy(() => import("@/studio/pages/GrowthSeo")) },
+    { to: "growth-seo", label: "Search & AI Growth Studio", icon: TrendingUp, perm: ["seo.manage", "products.manage"], el: lazy(() => import("@/studio/pages/GrowthSeo")) },
   ]},
   { group: "Content & compliance", items: [
     { to: "banners", label: "Homepage & Banners", icon: ImageIcon, perm: ["content.manage"], el: pick(T, "Banners") },

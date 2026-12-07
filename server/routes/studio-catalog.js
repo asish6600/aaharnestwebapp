@@ -585,7 +585,7 @@ function createStudioCatalogRouter({ db, config, studioSec }) {
     };
   }
 
-  router.post("/admin/upload-image", studioSec.requirePerm("products.manage"), multipartRaw, async (req, res, next) => {
+  router.post("/admin/upload-image", studioSec.requirePerm("products.manage", "content.manage"), multipartRaw, async (req, res, next) => {
     try {
       const { files } = parseMultipartForm(req.body, req.get("content-type"), { maxFiles: 1 });
       if (!files.length) {

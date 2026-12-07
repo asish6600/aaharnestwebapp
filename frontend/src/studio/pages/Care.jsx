@@ -125,26 +125,61 @@ export function Support() {
 }
 
 export function Chatbot() {
+  const qc = useQueryClient();
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(null);
+  const [summary, setSummary] = useState("");
+  const [intent, setIntent] = useState("OTHER");
+  const [assignee, setAssignee] = useState("");
+  const [busy, setBusy] = useState(false);
   const dq = useDebounced(q);
   const { data, isLoading, error } = useQuery({ queryKey: ["studio", "chats", dq, page], placeholderData: keepPreviousData, queryFn: () => sapi.get("/studio/chats", { params: { q: dq || undefined, page, page_size: PAGE } }).then((r) => r.data) });
   const { data: chat } = useQuery({ queryKey: ["studio", "chat", open], enabled: !!open, queryFn: () => sapi.get(`/studio/chats/${open}`).then((r) => r.data) });
   const stats = data?.stats || { chats: 0, tickets_from_ai: 0, escalated: 0 };
   const guardrails = data?.guardrails || [];
+
+  const invChat = () => {
+    qc.invalidateQueries({ queryKey: ["studio", "chats"] });
+    qc.invalidateQueries({ queryKey: ["studio", "chat", open] });
+    qc.invalidateQueries({ queryKey: ["studio", "tickets"] });
+    qc.invalidateQueries({ queryKey: ["studio", "dashboard"] });
+  };
+
+  const escalate = async () => {
+    setBusy(true);
+    try {
+      const { data: res } = await sapi.post(`/studio/chats/${open}/escalate`, {
+        summary,
+        intent,
+        assigned_to: assignee || undefined,
+      });
+      toast.success(`Escalated to human support — ticket ${res.ticket_number} created`);
+      setSummary("");
+      invChat();
+    } catch (e) { toast.error(apiError(e)); } finally { setBusy(false); }
+  };
+
+  const patchEsc = async (body, msg) => {
+    try {
+      await sapi.patch(`/studio/chats/${open}/escalation`, body);
+      toast.success(msg);
+      invChat();
+    } catch (e) { toast.error(apiError(e)); }
+  };
+
   return (
     <>
-      <PageHeader overline="Customer care" title="AI Chatbot Management" desc="Review AI assistant conversations and server-enforced support guardrails." />
+      <PageHeader overline="Customer care" title="AI Chatbot Management" desc="Review assistant transcripts, enforce server support guardrails, and escalate conversations to human care staff." />
       {data && <div className="mb-5 grid gap-4 sm:grid-cols-3">
         {[["Conversations", stats.chats ?? 0], ["Tickets filed by AI", stats.tickets_from_ai ?? 0], ["Escalated", stats.escalated ?? 0]].map(([l, v]) => <div key={l} className="st-card p-4"><div className="st-overline">{l}</div><div className="st-serif mt-1 text-[26px] font-semibold">{v}</div></div>)}
       </div>}
       {guardrails.length > 0 && <Panel className="mb-5 p-4" testid="ai-guardrails"><div className="st-overline mb-2">Guardrails (enforced on the server)</div><ul className="list-disc space-y-1 pl-5 text-[13px] text-[#36493E]">{guardrails.map((g) => <li key={g}>{g}</li>)}</ul></Panel>}
       <Panel>
         <Toolbar><SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Customer name or email" testid="chats-search-input" /></Toolbar>
-        <DataTable onRowClick={(c) => setOpen(c.id)} loading={isLoading} error={error && apiError(error)} rows={data?.items} empty="No conversations yet" testid="chats-table" columns={[
+        <DataTable onRowClick={(c) => { setOpen(c.id); setSummary(""); setAssignee(c.assigned_to || ""); }} loading={isLoading} error={error && apiError(error)} rows={data?.items} empty="No conversations yet" testid="chats-table" columns={[
           { key: "customer", label: "Customer", render: (c) => <div><div>{c.customer?.name}</div><div className="text-[11.5px] text-[#6B7D72]">{c.customer?.email}</div></div> },
-          { key: "last_intent", label: "Last intent", render: (c) => c.last_intent || "—" },
+          { key: "escalation_status", label: "Escalation", render: (c) => c.escalation_status ? <Pill tone={c.escalation_status === "RESOLVED" ? "success" : "danger"}>{c.escalation_status}</Pill> : (c.last_intent || "—") },
           { key: "message_count", label: "Messages" },
           { key: "ticket_count", label: "Tickets" },
           { key: "updated_at", label: "Last active", render: (c) => when(c.updated_at) },
@@ -154,12 +189,44 @@ export function Chatbot() {
       <Sheet open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
         <SheetContent className="studio-root w-full overflow-y-auto sm:max-w-xl" data-testid="chat-detail-sheet">
           <SheetHeader><SheetTitle className="st-serif">Conversation</SheetTitle></SheetHeader>
-          {chat && <div className="mt-4 space-y-3 text-[13px]">
-            {(chat.tickets || []).length > 0 && <div>Tickets: {(chat.tickets || []).map((t) => <span key={t.ticket_number} className="st-mono mr-2">{t.ticket_number} ({t.status})</span>)}</div>}
+          {chat && <div className="mt-4 space-y-4 text-[13px]">
+            {(chat.tickets || []).length > 0 && <div className="flex flex-wrap items-center gap-2">
+              <span className="st-overline">Linked tickets:</span>
+              {(chat.tickets || []).map((t) => <Pill key={t.ticket_number} tone={t.escalated ? "danger" : "neutral"}>{`${t.ticket_number} · ${t.status}`}</Pill>)}
+            </div>}
             <div className="space-y-2">{(chat.messages || []).map((m, i) => <div key={i} className={`max-w-[85%] rounded-xl px-3 py-2 ${m.role === "user" ? "ml-auto bg-[#1B4D3E] text-white" : "bg-[#EDF2EE]"}`}>{m.text}</div>)}</div>
-            <div className="st-card border-[#FDE68A] bg-[#FFFBEB] p-3 text-[12.5px] text-[#78350F]" data-testid="chat-escalate-disabled">
-              <div className="st-overline mb-1">Escalate to human support (coming soon)</div>
-              Direct escalation from chat transcript history is disabled while AI chatbot integration is offline. Use Customer Support to manage tickets.
+
+            {chat.chat?.escalated && (
+              <div className="st-card grid gap-2 p-3 sm:grid-cols-2" data-testid="chat-escalation-controls">
+                <Field label="Escalation status">
+                  <Select value={chat.chat.escalation_status || "ESCALATED"} onValueChange={(v) => patchEsc({ escalation_status: v }, "Escalation status updated")}>
+                    <SelectTrigger data-testid="chat-escalation-status-select"><SelectValue /></SelectTrigger>
+                    <SelectContent>{["ESCALATED", "IN_REVIEW", "RESOLVED", "NONE"].map((s) => <SelectItem key={s} value={s}>{s.replace("_", " ")}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+                <Field label="Assigned staff">
+                  <Select value={chat.chat.assigned_to || "none"} onValueChange={(v) => patchEsc({ assigned_to: v === "none" ? "" : v }, "Staff assignment updated")}>
+                    <SelectTrigger data-testid="chat-escalation-assignee-select"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Unassigned</SelectItem>{(chat.assignees || []).map((a) => <SelectItem key={a.id} value={a.id}>{a.name} ({a.email})</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              </div>
+            )}
+
+            <div className="st-card space-y-3 border-[#FDE68A] bg-[#FFFBEB] p-4" data-testid="chat-escalate-box">
+              <div className="st-overline flex items-center gap-1.5 text-[#92400E]"><Siren className="h-3.5 w-3.5" />Escalate to human support</div>
+              <Textarea rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Summarize the customer issue for the human care ticket…" data-testid="chat-escalate-summary" />
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Select value={intent} onValueChange={setIntent}>
+                  <SelectTrigger data-testid="chat-escalate-intent"><SelectValue /></SelectTrigger>
+                  <SelectContent>{["OTHER", "REFUND", "DAMAGED", "PAYMENT", "DELIVERY", "QUALITY"].map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent>
+                </Select>
+                <Select value={assignee || "none"} onValueChange={(v) => setAssignee(v === "none" ? "" : v)}>
+                  <SelectTrigger data-testid="chat-escalate-assignee"><SelectValue placeholder="Assign to (optional)" /></SelectTrigger>
+                  <SelectContent><SelectItem value="none">Unassigned</SelectItem>{(chat.assignees || []).map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <Button className={btnPrimary} disabled={busy || summary.trim().length < 5} onClick={escalate} data-testid="chat-escalate-btn">Create & escalate ticket</Button>
             </div>
           </div>}
         </SheetContent>
