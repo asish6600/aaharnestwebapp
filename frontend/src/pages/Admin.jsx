@@ -17,7 +17,7 @@ const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
 export default function Admin() {
   const [tab, setTab] = useState("products");
   const [stats, setStats] = useState(null);
-  useSEO({ title: "Admin Studio · AaharNest" });
+  useSEO({ title: "Admin Studio · AaharNest", noindex: true });
   useEffect(() => { api.get("/admin/stats").then((r) => setStats(r.data)).catch(() => {}); }, [tab]);
 
   const TABS = [["products", "Products", Package], ["inventory", "Inventory & SKU", Warehouse],

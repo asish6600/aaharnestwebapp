@@ -23,7 +23,7 @@ export default function Checkout() {
   const [method, setMethod] = useState("cod");
   const [onlineOk, setOnlineOk] = useState(false);
   useEffect(() => { api.get("/payments/config").then((r) => { setOnlineOk(!!r.data.razorpay_enabled); if (r.data.razorpay_enabled) setMethod("razorpay"); }).catch(() => setOnlineOk(false)); }, []);
-  useSEO({ title: "Confirm Details · AaharNest" });
+  useSEO({ title: "Confirm Details · AaharNest", noindex: true });
 
   useEffect(() => { refresh(); }, [refresh]);
   // Returning customers: pick from saved / previously used addresses; new customers get the form.

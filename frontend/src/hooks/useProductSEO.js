@@ -36,9 +36,21 @@ export function useProductSEO(d, slug) {
   }, [p, origin, name, description, ov.faqs]);
   const breadcrumbs = useMemo(() => (p ? [{ name: "Home", path: "" },
     ...(p.category ? [{ name: p.category_name || p.category, path: `/categories/${p.category}` }] : []), { name, path: `/product/${p.slug}` }] : undefined), [p, name]);
-  useSEO(p ? {
-    title: ov.seo?.seo_title || `${name} · AaharNest`, description: ov.seo?.meta_description || description?.slice(0, 160),
-    noindex: !!ov.seo?.noindex, image: p.image, type: "product", jsonLd, breadcrumbs, langs: ov.langs || ["en"],
-  } : {});
+  useSEO(
+    d === false
+      ? { title: "Product not found · AaharNest", noindex: true }
+      : p
+        ? {
+            title: ov.seo?.seo_title || `${name} · AaharNest`,
+            description: ov.seo?.meta_description || description?.slice(0, 160),
+            noindex: !!ov.seo?.noindex,
+            image: p.image,
+            type: "product",
+            jsonLd,
+            breadcrumbs,
+            langs: ov.langs || ["en"],
+          }
+        : {}
+  );
   return tr;
 }

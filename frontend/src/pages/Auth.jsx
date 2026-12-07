@@ -10,7 +10,7 @@ export default function Auth() {
   const next = sp.get("next");
   const { isAuthed, ready } = useAuth();
   const navigate = useLangNavigate();
-  useSEO({ title: "Sign in · AaharNest" });
+  useSEO({ title: "Sign in · AaharNest", noindex: true });
 
   useEffect(() => {
     if (ready && isAuthed) {

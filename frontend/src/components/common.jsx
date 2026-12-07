@@ -94,9 +94,14 @@ export function useSEO({ title, description, jsonLd, image, noindex = false, bre
     document.documentElement.lang = lang === "or" ? "or" : lang;
     if (description) metaTag("name", "description", description);
     setTag('link[rel="canonical"]', () => { const l = document.createElement("link"); l.rel = "canonical"; return l; }, { href: canonical });
-    metaTag("name", "robots", noindex ? "noindex, follow" : "index, follow, max-image-preview:large");
+    metaTag(
+      "name",
+      "robots",
+      noindex === "follow" ? "noindex, follow" : noindex ? "noindex, nofollow" : "index, follow, max-image-preview:large"
+    );
     document.head.querySelectorAll('link[data-seo-hreflang]').forEach((l) => l.remove());
-    (langs.length > 1 ? [...langs, "x-default"] : []).forEach((h) => {
+    const altLangs = noindex ? [] : langs;
+    (altLangs.length > 1 ? [...altLangs, "x-default"] : []).forEach((h) => {
       const l = document.createElement("link"); l.rel = "alternate"; l.hreflang = h === "or" ? "or" : h; l.dataset.seoHreflang = "1";
       l.href = `${origin}/${h === "x-default" ? "en" : h}${path}`; document.head.appendChild(l);
     });

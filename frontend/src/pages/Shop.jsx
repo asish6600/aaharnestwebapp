@@ -198,7 +198,12 @@ export function Shop() {
   const campaign = useCampaign();
   const sort = sp.get("sort") || "recommended";
 
-  useSEO({ title: "Shop · Organic Indian Food Products | AaharNest", description: "Shop organic Indian food — millets, dals, flours, spices, seeds, cold-pressed oils, teas and healthy snacks from AaharNest." });
+  const hasSearchQuery = Boolean(String(sp.get("q") || "").trim());
+  useSEO({
+    title: "Shop · Organic Indian Food Products | AaharNest",
+    description: "Shop organic Indian food — millets, dals, flours, spices, seeds, cold-pressed oils, teas and healthy snacks from AaharNest.",
+    noindex: hasSearchQuery ? "follow" : false,
+  });
 
   useEffect(() => { api.get("/categories").then((r) => setCats(r.data.categories)).catch(() => {}); }, []);
 
@@ -399,10 +404,17 @@ export function Category() {
       .then((r) => setProducts(r.data.products)).catch(() => setProducts([]));
   }, [slug]);
 
-  useSEO({ title: `${cat?.name || "Category"} · AaharNest`, description: cat?.note,
-    breadcrumbs: cat ? [{ name: "Home", path: "" }, { name: "Categories", path: "/categories" }, { name: cat.name, path: `/categories/${cat.slug}` }] : undefined,
-    jsonLd: cat && products?.length ? { "@context": "https://schema.org", "@type": "CollectionPage", name: cat.name, description: cat.note,
-      mainEntity: { "@type": "ItemList", itemListElement: products.slice(0, 30).map((p, i) => ({ "@type": "ListItem", position: i + 1, url: `${siteOrigin()}/en/product/${p.slug}`, name: p.name })) } } : undefined });
+  useSEO(
+    exists === false
+      ? { title: "Category not found · AaharNest", noindex: true }
+      : {
+          title: `${cat?.name || "Category"} · AaharNest`,
+          description: cat?.note,
+          breadcrumbs: cat ? [{ name: "Home", path: "" }, { name: "Categories", path: "/categories" }, { name: cat.name, path: `/categories/${cat.slug}` }] : undefined,
+          jsonLd: cat && products?.length ? { "@context": "https://schema.org", "@type": "CollectionPage", name: cat.name, description: cat.note,
+            mainEntity: { "@type": "ItemList", itemListElement: products.slice(0, 30).map((p, i) => ({ "@type": "ListItem", position: i + 1, url: `${siteOrigin()}/en/product/${p.slug}`, name: p.name })) } } : undefined,
+        }
+  );
 
   if (exists === false) {
     return (

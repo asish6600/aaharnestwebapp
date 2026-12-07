@@ -302,12 +302,14 @@ function createSupportRepo({ db, config, emailService = null }) {
   }
 
   async function getProductSeo(slug, lang = "en") {
+    const { reviewedLangs } = require("../routes/seo-public");
     const p = await db
       .collection("products")
       .findOne({ slug, status: "PUBLISHED" }, { projection: { _id: 0, name: 1, short_description: 1, seo: 1, seo_title: 1, seo_description: 1, seo_faqs: 1, i18n: 1 } });
     if (!p) return null;
     const seo = p.seo || {};
-    const tr = lang && lang !== "en" && p.i18n?.[lang]?.reviewed ? p.i18n[lang] : null;
+    const langs = reviewedLangs(p);
+    const tr = lang && lang !== "en" && langs.includes(lang) && p.i18n?.[lang]?.reviewed ? p.i18n[lang] : null;
     return {
       slug,
       seo: {
@@ -317,7 +319,7 @@ function createSupportRepo({ db, config, emailService = null }) {
         noindex: Boolean(seo.noindex),
       },
       faqs: p.seo_faqs || [],
-      langs: ["en"],
+      langs,
       translation: tr ? { name: tr.name, description: tr.description } : null,
     };
   }

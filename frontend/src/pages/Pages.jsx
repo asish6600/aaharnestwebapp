@@ -331,7 +331,7 @@ export function Support() {
           straight away, so nothing waits in a queue.
         </p>
         <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-          {[["/faq", "Browse the FAQ"], ["/returns", "Return & Refund Policy"], ["/cancellation", "Cancellation Policy"], ["/grievance", "Grievance Redressal"]].map(([to, label]) => (
+          {[["/faq", "Browse the FAQ"], ["/refund-policy", "Return & Refund Policy"], ["/cancellation", "Cancellation Policy"], ["/grievance", "Grievance Redressal"]].map(([to, label]) => (
             <LangLink key={to} to={to} className="font-600 text-amber underline" data-testid={`support-link-${to.slice(1)}`}>{label}</LangLink>
           ))}
         </div>
@@ -349,7 +349,7 @@ const LEGAL_SLUGS = {
 };
 
 const RELATED = [
-  ["/returns", "Return & Refund"],
+  ["/refund-policy", "Return & Refund"],
   ["/cancellation", "Cancellation"],
   ["/shipping", "Shipping"],
   ["/privacy", "Privacy"],
@@ -439,6 +439,6 @@ export function Legal() {
 }
 
 export function NotFound() {
-  useSEO({ title: "Not found · AaharNest" });
+  useSEO({ title: "Not found · AaharNest", noindex: true });
   return <Section><Container className="text-center"><h1 className="font-serif text-5xl text-forest">404</h1><p className="mt-3 text-charcoal/70">This page could not be found.</p><div className="mt-6"><PrimaryBtn as={LangLink} to="/">Back home</PrimaryBtn></div></Container></Section>;
 }

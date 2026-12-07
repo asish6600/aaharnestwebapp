@@ -116,7 +116,7 @@ export default function Grievance() {
         <div className="mt-12 flex flex-wrap gap-x-6 gap-y-2 rounded-2xl bg-white px-6 py-5 text-sm ring-1 ring-sage/30">
           <span className="font-600 text-charcoal/70">Related:</span>
           {[
-            ["/returns", "Return & Refund Policy"],
+            ["/refund-policy", "Return & Refund Policy"],
             ["/cancellation", "Cancellation Policy"],
             ["/terms", "Terms & Conditions"],
             ["/privacy", "Privacy Policy"],

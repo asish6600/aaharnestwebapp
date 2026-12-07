@@ -12,7 +12,7 @@ export default function OrderConfirmation() {
   const { orderNumber } = useParams();
   const [order, setOrder] = useState(null);
   const [busy, setBusy] = useState(false);
-  useSEO({ title: `Order ${orderNumber} · AaharNest` });
+  useSEO({ title: `Order ${orderNumber} · AaharNest`, noindex: true });
 
   useEffect(() => {
     let stop = false;

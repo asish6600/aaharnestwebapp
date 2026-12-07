@@ -6,7 +6,7 @@ import { User, Package, Heart, Bookmark, MapPin, Bell, Shield, Lock, LogOut, Tra
 import api, { inr, apiError, downloadFile } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/lib/i18n";
-import { Container, Section, EmptyState, PrimaryBtn, OutlineBtn, PageLoader } from "@/components/common";
+import { Container, Section, EmptyState, PrimaryBtn, OutlineBtn, PageLoader, useSEO } from "@/components/common";
 import { LangLink, useLang, useLangNavigate, path } from "@/components/LangLink";
 import { ProductCard, RecipeCard } from "@/components/cards";
 import { PRODUCT_GRID } from "@/components/product/ProductCard";
@@ -29,6 +29,7 @@ const NAV = [
 
 export function AccountLayout() {
   const isMobile = useIsMobile();
+  useSEO({ title: "My Account · AaharNest", noindex: true });
   return isMobile ? <MobileAccountLayout /> : <DesktopAccountLayout />;
 }
 

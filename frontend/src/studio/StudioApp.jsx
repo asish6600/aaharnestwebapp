@@ -190,10 +190,13 @@ function LoginRoute() {
 export default function StudioApp({ basename = "/studio" }) {
   useEffect(() => {
     document.title = "AaharNest Admin Studio";
-    const m = document.createElement("meta");
-    m.name = "robots";
+    let m = document.head.querySelector('meta[name="robots"]');
+    if (!m) {
+      m = document.createElement("meta");
+      m.name = "robots";
+      document.head.appendChild(m);
+    }
     m.content = "noindex, nofollow";
-    document.head.appendChild(m);
     return () => m.remove();
   }, []);
   return (

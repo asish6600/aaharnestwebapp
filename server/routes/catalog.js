@@ -105,7 +105,7 @@ function createCatalogRouter({ db, catalogRepo, searchService, authMiddleware })
     }
   });
 
-  router.get("/recipes", authMiddleware.requireAuth, async (_req, res, next) => {
+  router.get("/recipes", async (_req, res, next) => {
     try {
       res.json({ recipes: await catalogRepo.listRecipes() });
     } catch (err) {
@@ -113,7 +113,7 @@ function createCatalogRouter({ db, catalogRepo, searchService, authMiddleware })
     }
   });
 
-  router.get("/recipes/:slug", authMiddleware.requireAuth, async (req, res, next) => {
+  router.get("/recipes/:slug", async (req, res, next) => {
     try {
       const detail = await catalogRepo.getRecipeDetail(req.params.slug);
       if (!detail) return res.status(404).json({ detail: "Recipe not found" });

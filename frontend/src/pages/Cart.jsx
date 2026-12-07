@@ -13,7 +13,7 @@ export default function Cart() {
   const { isAuthed } = useAuth();
   const { t } = useI18n();
   const navigate = useLangNavigate();
-  useSEO({ title: "Your Cart · AaharNest" });
+  useSEO({ title: "Your Cart · AaharNest", noindex: true });
 
   if (count === 0) return (
     <Section><Container>

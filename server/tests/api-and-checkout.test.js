@@ -270,7 +270,7 @@ test("Cart, checkout atomicity, coin redemption, idempotency, address validation
     // Tax invoice generation refuses unverified GSTIN/FSSAI config (412) and unknown routes return 404 JSON
     const inv = await c.req("GET", `/api/orders/${ord1.data.order.order_number}/invoice`);
     assert.equal(inv.status, 412);
-    const unk = await c.req("GET", "/api/sitemap.xml");
+    const unk = await c.req("GET", "/api/nonexistent-route-check");
     assert.equal(unk.status, 404);
     assert.match(unk.ct, /application\/json/);
 
@@ -324,7 +324,7 @@ test("Cart, checkout atomicity, coin redemption, idempotency, address validation
 });
 
 
-test("Catalog, variants, Odia search, recipes auth gate, support ticket escalation, rate limits & password reset", async () => {
+test("Catalog, variants, Odia search, public recipes + saved auth, support ticket escalation, rate limits & password reset", async () => {
   const state = await createMockState();
   let capturedOtp = null;
   const srv = await startTestServer({
@@ -356,9 +356,12 @@ test("Catalog, variants, Odia search, recipes auth gate, support ticket escalati
     assert.equal(srch.data.products[0].match_type, "local");
     assert.ok(srch.data.products.some((p) => p.slug === "organic-ragi-whole"));
 
-    // Recipes auth gate
+    // Public recipe browsing + authenticated saving
     const recGuest = await c.req("GET", "/api/recipes");
-    assert.equal(recGuest.status, 401);
+    assert.equal(recGuest.status, 200);
+    assert.equal(recGuest.data.recipes.length, 34);
+    const savedGuest = await c.req("GET", "/api/me/saved-recipes");
+    assert.equal(savedGuest.status, 401);
 
     // Support chat escalation creates persistent support ticket
     const chatStart = await c.req("POST", "/api/support/chat/start", {

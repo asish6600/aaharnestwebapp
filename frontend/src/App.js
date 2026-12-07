@@ -69,6 +69,12 @@ function AppShell() {
   );
 }
 
+function ReturnsRedirect() {
+  const { lang } = useParams();
+  const safeLang = LOCALE_CODES.includes(lang) ? lang : "en";
+  return <Navigate to={`/${safeLang}/refund-policy`} replace />;
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -91,7 +97,7 @@ function App() {
           <Route path="order/:orderNumber" element={<RequireAuth><OrderConfirmation /></RequireAuth>} />
           <Route path="auth" element={<Auth />} />
           <Route path="recipes" element={<Recipes />} />
-          <Route path="recipes/:slug" element={<RequireAuth><RecipeDetail /></RequireAuth>} />
+          <Route path="recipes/:slug" element={<RecipeDetail />} />
           <Route path="articles" element={<Articles />} />
           <Route path="articles/:slug" element={<ArticleDetail />} />
           <Route path="nutrition" element={<Nutrition />} />
@@ -108,7 +114,7 @@ function App() {
           <Route path="privacy" element={<Legal />} />
           <Route path="terms" element={<Legal />} />
           <Route path="shipping" element={<Legal />} />
-          <Route path="returns" element={<Legal />} />
+          <Route path="returns" element={<ReturnsRedirect />} />
           <Route path="refund-policy" element={<Legal />} />
           <Route path="cancellation" element={<Legal />} />
           <Route path="disclaimer" element={<Legal />} />

@@ -16,6 +16,7 @@ const { createUserRepo } = require("../repositories/user-repo");
 const { createReviewRepo } = require("../repositories/review-repo");
 const { createSupportRepo } = require("../repositories/support-repo");
 const { createHealthRouter } = require("./health");
+const { createSeoPublicRouter } = require("./seo-public");
 const { createAuthRouter } = require("./auth");
 const { createCatalogRouter } = require("./catalog");
 const { createCartRouter } = require("./cart");
@@ -47,11 +48,13 @@ function createApiRouter({
     if (
       p.startsWith("/auth") ||
       p.startsWith("/me") ||
+      p.startsWith("/cart") ||
       p.startsWith("/orders") ||
       p.startsWith("/admin") ||
       p.startsWith("/studio")
     ) {
       res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
     }
     if (p.startsWith("/admin") || p.startsWith("/studio")) {
       res.setHeader("X-Frame-Options", "DENY");
@@ -60,8 +63,9 @@ function createApiRouter({
     next();
   });
 
-  // Always-available infrastructure endpoints (health, CSRF token bootstrap, media, robots)
+  // Always-available infrastructure endpoints (health, CSRF token bootstrap, media, SEO files)
   router.use(createHealthRouter({ config, getDbState }));
+  router.use(createSeoPublicRouter({ config, getDbState, mountRootDirectives: false }));
 
   // Enforce double-submit CSRF on all state-changing API routes
   router.use(verifyCsrf);

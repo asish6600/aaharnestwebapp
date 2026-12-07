@@ -5,6 +5,7 @@ const cors = require("cors");
 const path = require("path");
 const fs = require("fs");
 const { createApiRouter } = require("./routes");
+const { createSeoPublicRouter } = require("./routes/seo-public");
 const { ROOT_DIR } = require("./config/env");
 
 const STATIC_PREFIXES = ["/images/", "/static/", "/brand/"];
@@ -60,6 +61,10 @@ function createApp({
     })
   );
   app.use(cookieParser());
+
+  // Mount dynamic robots.txt, sitemap.xml, ads.txt, X-Robots-Tag, and 301 legal redirects
+  // before /api, express.static, and STATIC_EXT_RE / SPA fallback.
+  app.use(createSeoPublicRouter({ config, getDbState, mountRootDirectives: true }));
 
   app.use(
     "/api",

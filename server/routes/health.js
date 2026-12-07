@@ -70,15 +70,6 @@ function createHealthRouter({ config, getDbState }) {
     return res.sendFile(path.join(dir, name));
   });
 
-  router.get("/robots.txt", (_req, res) => {
-    if (!config.isProd) {
-      return res.type("text/plain").send("User-agent: *\nDisallow: /\n");
-    }
-    return res
-      .type("text/plain")
-      .send("User-agent: *\nAllow: /\nDisallow: /studio\nDisallow: /*/account\nDisallow: /*/checkout\nDisallow: /*/cart\n");
-  });
-
   return router;
 }
 

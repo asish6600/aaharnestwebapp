@@ -456,17 +456,19 @@ function createCatalogRepo({ db, searchService }) {
     return article;
   }
 
+  const PUBLIC_CONTENT_PROJECTION = { _id: 0, updated_by: 0, admin_managed: 0 };
+
   async function listArticles(category) {
     const q = { status: "PUBLISHED" };
     if (category) q.category = String(category);
-    const list = await db.collection("articles").find(q, { projection: { _id: 0 } }).toArray();
+    const list = await db.collection("articles").find(q, { projection: PUBLIC_CONTENT_PROJECTION }).toArray();
     return list.map(normalizeArticleMedia);
   }
 
   async function getArticleDetail(slug) {
     const rawArticle = await db
       .collection("articles")
-      .findOne({ slug, status: "PUBLISHED" }, { projection: { _id: 0 } });
+      .findOne({ slug, status: "PUBLISHED" }, { projection: PUBLIC_CONTENT_PROJECTION });
     if (!rawArticle) return null;
     const article = normalizeArticleMedia(rawArticle);
     const related = (
@@ -513,18 +515,21 @@ function createCatalogRepo({ db, searchService }) {
   }
 
   async function listRecipes() {
-    return db.collection("recipes").find({ status: "PUBLISHED" }, { projection: { _id: 0 } }).toArray();
+    return db
+      .collection("recipes")
+      .find({ status: "PUBLISHED" }, { projection: PUBLIC_CONTENT_PROJECTION })
+      .toArray();
   }
 
   async function getRecipeDetail(slug) {
     const recipe = await db
       .collection("recipes")
-      .findOne({ slug, status: "PUBLISHED" }, { projection: { _id: 0 } });
+      .findOne({ slug, status: "PUBLISHED" }, { projection: PUBLIC_CONTENT_PROJECTION });
     if (!recipe) return null;
     const related = await db
       .collection("recipes")
       .find(
-        { slug: { $ne: slug }, category: recipe.category },
+        { slug: { $ne: slug }, category: recipe.category, status: "PUBLISHED" },
         { projection: { _id: 0, title: 1, slug: 1, image: 1, minutes: 1 } }
       )
       .limit(3)

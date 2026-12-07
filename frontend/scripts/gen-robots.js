@@ -11,8 +11,9 @@ const FRONTEND_DIR = path.join(__dirname, "..");
 const ROOT_DIR = path.join(FRONTEND_DIR, "..");
 const ROBOTS_PATH = path.join(FRONTEND_DIR, "public", "robots.txt");
 
-// Flip to true only after the Node.js GET /api/sitemap.xml endpoint is implemented and verified.
-const SITEMAP_ENDPOINT_IMPLEMENTED = false;
+// Sitemap endpoints (/sitemap.xml and /api/sitemap.xml) are implemented in server/routes/seo-public.js.
+// Express serves /robots.txt dynamically ahead of static build assets so staging/prod rules never drift.
+const SITEMAP_ENDPOINT_IMPLEMENTED = true;
 
 for (const envPath of [
   path.join(FRONTEND_DIR, ".env"),
@@ -42,8 +43,8 @@ function detectBuildEnv() {
 function hasVerifiedNodeSitemapRoute() {
   if (!SITEMAP_ENDPOINT_IMPLEMENTED) return false;
   const candidates = [
+    path.join(ROOT_DIR, "server", "routes", "seo-public.js"),
     path.join(ROOT_DIR, "server.js"),
-    path.join(ROOT_DIR, "server", "routes.js"),
   ];
   for (const file of candidates) {
     if (!fs.existsSync(file)) continue;
@@ -77,18 +78,20 @@ if (!isProd) {
     "Disallow: /*/account",
     "Disallow: /*/checkout",
     "Disallow: /*/cart",
+    "Disallow: /*/auth",
+    "Disallow: /*/order",
     "Disallow: /api/",
     "Allow: /api/merchant/feed.xml",
     "Allow: /api/files/",
   ];
 
   if (sitemapReady) {
-    lines.push("Allow: /api/sitemap.xml", `Sitemap: ${base}/api/sitemap.xml`);
-    summary = `[gen-robots] env=${buildEnv}: wrote production rules with Sitemap: ${base}/api/sitemap.xml`;
+    lines.push("Allow: /api/sitemap.xml", `Sitemap: ${base}/sitemap.xml`);
+    summary = `[gen-robots] env=${buildEnv}: wrote production rules with Sitemap: ${base}/sitemap.xml`;
   } else if (!base) {
     summary = `[gen-robots] env=${buildEnv}: wrote production rules (no production site URL configured — sitemap omitted)`;
   } else {
-    summary = `[gen-robots] env=${buildEnv}: wrote production rules (Node.js /api/sitemap.xml endpoint not implemented — sitemap omitted)`;
+    summary = `[gen-robots] env=${buildEnv}: wrote production rules (Node.js /sitemap.xml endpoint not verified — sitemap omitted)`;
   }
 }
 

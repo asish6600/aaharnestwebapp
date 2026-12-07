@@ -48,7 +48,7 @@ export function Footer() {
           ])}</div>
           <div className="lg:col-span-2">{col(t("footer.help"), [
             [t("nav.support"), "/support"], [t("footer.faq"), "/faq"],
-            [t("footer.shippingPolicy"), "/shipping"], [t("footer.returns"), "/returns"],
+            [t("footer.shippingPolicy"), "/shipping"], [t("footer.returns"), "/refund-policy"],
             [t("footer.cancellation"), "/cancellation"],
           ])}</div>
           <div className="lg:col-span-2">{col(t("footer.legal"), [

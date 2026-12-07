@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { PRODUCT_GRID } from "@/components/product/ProductCard";
 import { useParams } from "react-router-dom";
-import { Lock, Clock, Users, ChefHat, Bookmark, Leaf, Search, Sparkles, X } from "lucide-react";
+import { Clock, Users, ChefHat, Bookmark, Leaf, Search, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import api, { apiError } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/context/AuthContext";
 import { Container, Section, SectionHeading, GridSkeleton, PageLoader, useSEO, GreenBtn, OutlineBtn } from "@/components/common";
 import { siteOrigin } from "@/lib/siteOrigin";
 import { RecipeCard, ProductCard } from "@/components/cards";
-import { AuthForm } from "@/components/AuthForm";
 import { LangLink, useLangNavigate } from "@/components/LangLink";
 
 const MEAL_GROUPS = [
@@ -59,10 +57,7 @@ const INGREDIENT_CHIPS = [
 ];
 
 export function Recipes() {
-  const { t } = useI18n();
-  const { ready, isAuthed, refresh } = useAuth();
   const [recipes, setRecipes] = useState(null);
-  const [preview, setPreview] = useState(0);
   const [meal, setMeal] = useState("All");
   const [healthyOnly, setHealthyOnly] = useState(false);
   const [query, setQuery] = useState("");
@@ -73,10 +68,8 @@ export function Recipes() {
   });
 
   useEffect(() => {
-    if (!ready) return;
-    if (isAuthed) api.get("/recipes").then((r) => setRecipes(r.data.recipes)).catch(() => setRecipes([]));
-    else api.get("/recipes-count").then((r) => setPreview(r.data.count)).catch(() => {});
-  }, [ready, isAuthed]);
+    api.get("/recipes").then((r) => setRecipes(r.data.recipes)).catch(() => setRecipes([]));
+  }, []);
 
   // Live festival-collection counts, computed from the actual loaded recipe set so an empty
   // festival never shows up as a card the user can tap and get nothing from.
@@ -85,28 +78,6 @@ export function Recipes() {
     return FESTIVAL_COLLECTIONS.map((f) => ({ ...f, count: all.filter(f.match).length }))
       .filter((f) => f.count > 0);
   }, [recipes]);
-
-  if (!ready) return <PageLoader />;
-
-  if (!isAuthed) return (
-    <Section>
-      <Container className="grid items-center gap-10 lg:grid-cols-2">
-        <div>
-          <Lock className="h-10 w-10 text-amber" />
-          <h1 className="mt-4 font-serif text-3xl text-charcoal md:text-4xl">{t("recipes.gateTitle")}</h1>
-          <p className="mt-4 max-w-lg text-charcoal/70">{t("recipes.gateBody")}</p>
-          <p className="mt-3 text-sm font-600 text-forest">{preview > 0 ? `${preview} authentic Odia recipes waiting inside.` : ""}</p>
-          <ul className="mt-5 space-y-2 text-sm text-charcoal/70">
-            <li>• Traditional Odia cooking, grouped by breakfast, lunch, dinner and snacks</li>
-            <li>• Festival collections — Raja, Pana Sankranti, Makar Sankranti, Lakshmi Puja</li>
-            <li>• Search by ingredient to find a use for whatever is already in your pantry</li>
-            <li>• Save your favourite recipes to your account</li>
-          </ul>
-        </div>
-        <div className="flex justify-center"><AuthForm headingAs="h2" onSuccess={() => refresh()} /></div>
-      </Container>
-    </Section>
-  );
 
   const all = recipes || [];
   const activeFestival = festival ? FESTIVAL_COLLECTIONS.find((f) => f.key === festival) : null;
@@ -262,22 +233,37 @@ export function Recipes() {
 
 export function RecipeDetail() {
   const { slug } = useParams();
+  const { isAuthed } = useAuth();
   const [d, setD] = useState(null);
   const [saved, setSaved] = useState(false);
   const navigate = useLangNavigate();
 
   useEffect(() => { api.get(`/recipes/${slug}`).then((r) => setD(r.data)).catch(() => setD(false)); }, [slug]);
-  useEffect(() => { api.get("/me/saved-recipes").then((r) => setSaved(r.data.saved.some((x) => x.slug === slug))).catch(() => {}); }, [slug]);
-  useSEO(d && d.recipe ? {
-    title: `${d.recipe.title} · AaharNest`, description: d.recipe.summary,
-    jsonLd: { "@context": "https://schema.org", "@type": "Recipe", name: d.recipe.title, image: siteOrigin() + d.recipe.image, description: d.recipe.summary, recipeIngredient: d.recipe.ingredients, totalTime: d.recipe.total },
-  } : {});
+  useEffect(() => {
+    if (!isAuthed) { setSaved(false); return; }
+    api.get("/me/saved-recipes").then((r) => setSaved(r.data.saved.some((x) => x.slug === slug))).catch(() => {});
+  }, [slug, isAuthed]);
+  useSEO(
+    d === false
+      ? { title: "Recipe not found · AaharNest", noindex: true }
+      : d && d.recipe
+        ? {
+            title: `${d.recipe.title} · AaharNest`,
+            description: d.recipe.summary,
+            jsonLd: { "@context": "https://schema.org", "@type": "Recipe", name: d.recipe.title, image: siteOrigin() + d.recipe.image, description: d.recipe.summary, recipeIngredient: d.recipe.ingredients, totalTime: d.recipe.total },
+          }
+        : {}
+  );
 
   if (d === null) return <PageLoader />;
   if (d === false) return <Section><Container><p>Recipe not found.</p></Container></Section>;
   const r = d.recipe;
 
   const toggleSave = async () => {
+    if (!isAuthed) {
+      navigate(`/auth?next=/recipes/${slug}`);
+      return;
+    }
     try {
       if (saved) { await api.delete(`/me/saved-recipes/${slug}`); setSaved(false); toast("Removed from saved"); }
       else { await api.post("/me/saved-recipes", { recipe_slug: slug }); setSaved(true); toast.success("Saved"); }
