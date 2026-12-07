@@ -19,9 +19,14 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { loadConfig, cleanStr, ROOT_DIR } = require("../config/env");
+const { loadConfig, ROOT_DIR } = require("../config/env");
 const { connectMongo, closeMongo } = require("../db");
 const { safeJoinWithin } = require("../security/upload");
+const {
+  EXPECTED_TEST_DB,
+  buildValidatedTestConfig,
+  verifyAuthenticatedTestConnection,
+} = require("../tests/helpers/test-db-safety");
 const {
   sha256Buffer,
   computeDhash,
@@ -85,6 +90,16 @@ function assertSafeTargetDatabase(config, db) {
   if (!["aaharnest_test", "aaharnest_staging"].includes(lowerDb)) {
     throw new Error(
       `Safety abort: unexpected database ${JSON.stringify(dbName)}; expected "aaharnest_test" or "aaharnest_staging".`
+    );
+  }
+  if (envName === "test" && lowerDb !== EXPECTED_TEST_DB) {
+    throw new Error(
+      `Safety abort: unexpected database ${JSON.stringify(dbName)} for APP_ENV="test"; only "${EXPECTED_TEST_DB}" is permitted.`
+    );
+  }
+  if (envName === "staging" && lowerDb !== "aaharnest_staging") {
+    throw new Error(
+      `Safety abort: unexpected database ${JSON.stringify(dbName)} for APP_ENV="staging"; only "aaharnest_staging" is permitted.`
     );
   }
 }
@@ -184,7 +199,9 @@ async function remapCategoriesAndCampaigns(db, dryRun) {
 
 async function runBrandPhotoImport({
   db,
+  dbState = null,
   config,
+  env = null,
   storageRoot,
   mode = "dry-run",
   manifestOutPath = null,
@@ -193,6 +210,12 @@ async function runBrandPhotoImport({
   const resolvedStorage = path.resolve(storageRoot || config.storageLocalRoot || path.join(ROOT_DIR, "server", "storage"));
   const rows = readGeneratedRows();
   const isDryRun = mode === "dry-run";
+
+  // Enforce authenticated least-privilege proof on live test-database writes (--apply / --rollback)
+  // while leaving mocked unit tests (where config.mongoUrl is empty) and staging runs unaffected.
+  if (!isDryRun && String(config?.appEnv || "").toLowerCase() === "test" && config?.mongoUrl) {
+    await verifyAuthenticatedTestConnection(dbState, { env: env || process.env, config });
+  }
 
   if (mode === "rollback") {
     const restoredProducts = [];
@@ -509,56 +532,59 @@ async function runBrandPhotoImport({
   return { summary, products: manifestEntries };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+async function runBrandPhotoCli({
+  argv = process.argv.slice(2),
+  env = process.env,
+  connect = connectMongo,
+  close = closeMongo,
+  importer = runBrandPhotoImport,
+} = {}) {
   let mode = "dry-run";
   let targetTest = false;
   let manifestOutPath = null;
 
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
     if (a === "--apply") mode = "apply";
     else if (a === "--rollback") mode = "rollback";
     else if (a === "--dry-run") mode = "dry-run";
     else if (a === "--test-db") targetTest = true;
-    else if (a === "--manifest" && args[i + 1]) {
-      manifestOutPath = path.resolve(args[i + 1]);
+    else if (a === "--manifest" && argv[i + 1]) {
+      manifestOutPath = path.resolve(argv[i + 1]);
       i += 1;
     }
   }
 
-  const envOverrides = { ...process.env };
-  if (targetTest) {
-    const testUrl = cleanStr(process.env.MONGO_TEST_URL, "");
-    if (!testUrl) {
-      throw new Error("MONGO_TEST_URL is required when passing --test-db.");
-    }
-    envOverrides.APP_ENV = "test";
-    envOverrides.MONGO_URL = testUrl;
-    envOverrides.DB_NAME = "aaharnest_test";
-  }
+  const config = targetTest
+    ? buildValidatedTestConfig({ env }).config
+    : loadConfig(env);
 
-  const config = loadConfig(envOverrides);
-  const state = await connectMongo(config);
+  const state = await connect(config);
   try {
+    if (targetTest) {
+      await verifyAuthenticatedTestConnection(state, { env, config });
+    }
     console.log(
       `[import-brand-photos] mode=${mode} env=${config.appEnv} db=${state.db.databaseName} storage=${config.storageLocalRoot}`
     );
-    const result = await runBrandPhotoImport({
+    const result = await importer({
       db: state.db,
+      dbState: state,
       config,
+      env,
       storageRoot: config.storageLocalRoot,
       mode,
       manifestOutPath,
     });
     console.log(JSON.stringify(result.summary || result, null, 2));
+    return result;
   } finally {
-    await closeMongo();
+    await close();
   }
 }
 
 if (require.main === module) {
-  main().catch((err) => {
+  runBrandPhotoCli().catch((err) => {
     console.error(`[import-brand-photos] ERROR: ${err.message}`);
     process.exit(1);
   });
@@ -572,4 +598,5 @@ module.exports = {
   readGeneratedRows,
   assertSafeTargetDatabase,
   runBrandPhotoImport,
+  runBrandPhotoCli,
 };

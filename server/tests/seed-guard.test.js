@@ -275,4 +275,31 @@ test("Runtime DB connection guard isolates staging, test, and production databas
       mongoUrl: "mongodb://user:pass@host/aaharnest?retryWrites=true",
     })
   );
+  assert.throws(
+    () =>
+      validateDatabaseTarget({
+        appEnv: "test",
+        dbName: "aaharnest_staging",
+        mongoUrl: "mongodb://user:pass@host/aaharnest_staging?retryWrites=true",
+      }),
+    /aaharnest_test/
+  );
+  assert.throws(
+    () =>
+      validateDatabaseTarget({
+        appEnv: "test",
+        dbName: "aaharnest_test",
+        mongoUrl: "mongodb://user:pass@host/aaharnest_staging?retryWrites=true",
+      }),
+    /aaharnest_test/
+  );
+  assert.throws(
+    () =>
+      validateDatabaseTarget({
+        appEnv: "test",
+        dbName: "aaharnest_test",
+        mongoUrl: "mongodb://user:pass@host/aaharnest?retryWrites=true",
+      }),
+    /aaharnest_test/
+  );
 });
