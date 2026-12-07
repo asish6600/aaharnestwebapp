@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import api, { apiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Container, Section, SectionHeading, GridSkeleton, PageLoader, useSEO, GreenBtn, OutlineBtn } from "@/components/common";
-import { siteOrigin } from "@/lib/siteOrigin";
+import { useSiteOrigin } from "@/lib/siteOrigin";
 import { RecipeCard, ProductCard } from "@/components/cards";
 import { LangLink, useLangNavigate } from "@/components/LangLink";
 
@@ -233,6 +233,7 @@ export function Recipes() {
 
 export function RecipeDetail() {
   const { slug } = useParams();
+  const origin = useSiteOrigin();
   const { isAuthed } = useAuth();
   const [d, setD] = useState(null);
   const [saved, setSaved] = useState(false);
@@ -243,14 +244,21 @@ export function RecipeDetail() {
     if (!isAuthed) { setSaved(false); return; }
     api.get("/me/saved-recipes").then((r) => setSaved(r.data.saved.some((x) => x.slug === slug))).catch(() => {});
   }, [slug, isAuthed]);
+  const recipeLangs = Array.isArray(d?.langs) && d.langs.length ? d.langs : ["en"];
+  const recipeImg = d?.recipe?.image
+    ? (/^https?:\/\//i.test(d.recipe.image) ? d.recipe.image : `${origin}${d.recipe.image}`)
+    : undefined;
   useSEO(
     d === false
       ? { title: "Recipe not found · AaharNest", noindex: true }
       : d && d.recipe
         ? {
-            title: `${d.recipe.title} · AaharNest`,
-            description: d.recipe.summary,
-            jsonLd: { "@context": "https://schema.org", "@type": "Recipe", name: d.recipe.title, image: siteOrigin() + d.recipe.image, description: d.recipe.summary, recipeIngredient: d.recipe.ingredients, totalTime: d.recipe.total },
+            title: d.recipe.seo?.seo_title || `${d.recipe.title} · AaharNest`,
+            description: d.recipe.seo?.meta_description || d.recipe.summary,
+            image: d.recipe.image,
+            type: "article",
+            langs: recipeLangs,
+            jsonLd: { "@context": "https://schema.org", "@type": "Recipe", name: d.recipe.title, image: recipeImg, description: d.recipe.summary, recipeIngredient: d.recipe.ingredients, totalTime: d.recipe.total },
           }
         : {}
   );

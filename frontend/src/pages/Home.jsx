@@ -9,7 +9,13 @@ import api from "@/lib/api";
 import { MediaImg } from "@/lib/media";
 import { useI18n } from "@/lib/i18n";
 import { Container, Section, SectionHeading, PrimaryBtn, OutlineBtn, GreenBtn, useSEO } from "@/components/common";
-import { siteOrigin } from "@/lib/siteOrigin";
+import { useSiteOrigin } from "@/lib/siteOrigin";
+import {
+  HOME_SEO_TITLE,
+  HOME_SEO_DESCRIPTION,
+  buildOrganizationSchema,
+  buildWebSiteSchema,
+} from "@/lib/seoSchema";
 import { ProductCard, ArticleCard, RecipeCard } from "@/components/cards";
 import { PRODUCT_GRID } from "@/components/product/ProductCard";
 import { LangLink, useLangNavigate } from "@/components/LangLink";
@@ -294,22 +300,25 @@ export default function Home() {
   return isMobile ? <MobileHomePage /> : <DesktopHome />;
 }
 
-function MobileHomePage() {
+function useHomepageSEO() {
+  const { lang } = useI18n();
+  const origin = useSiteOrigin();
   useSEO({
-    title: "AaharNest — Know your food. Choose with Confidence.",
-    description: "Authentic Odisha pantry staples — millets, rice, dals, spices, flours and cold-pressed oils — with clear labels and delivery across India.",
+    title: HOME_SEO_TITLE,
+    description: HOME_SEO_DESCRIPTION,
+    jsonLd: [buildOrganizationSchema(origin), buildWebSiteSchema(origin, lang)],
   });
+}
+
+function MobileHomePage() {
+  useHomepageSEO();
   return <MobileHome />;
 }
 
 function DesktopHome() {
   const { t } = useI18n();
   const [data, setData] = useState({ categories: [], featured: [], articles: [], deals: [], recipes: [] });
-  useSEO({
-    title: "AaharNest — Know Your Food. Choose with Confidence.",
-    description: "A trusted Indian marketplace to discover thoughtfully sourced Indian pantry staples from Odisha — millets, dals, flours, spices and cold-pressed oils — with clear labels, honest ingredients and traditional recipes.",
-    jsonLd: { "@context": "https://schema.org", "@type": "Organization", name: "AaharNest", slogan: "Know your food. Choose with confidence.", url: siteOrigin() },
-  });
+  useHomepageSEO();
 
   useEffect(() => {
     (async () => {

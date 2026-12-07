@@ -6,6 +6,7 @@ const {
   isLiveDeal,
   comboPricing,
 } = require("../catalog-logic");
+const { reviewedLangs } = require("../services/seo-origin");
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -456,13 +457,31 @@ function createCatalogRepo({ db, searchService }) {
     return article;
   }
 
+  function sanitizePublicContentDoc(doc, contentType) {
+    if (!doc || typeof doc !== "object") return doc;
+    const langs = reviewedLangs(doc, contentType);
+    const { updated_by, admin_managed, i18n, ...rest } = doc;
+    if (i18n && typeof i18n === "object") {
+      const cleanI18n = {};
+      for (const l of langs) {
+        if (l !== "en" && i18n[l] && typeof i18n[l] === "object") {
+          cleanI18n[l] = i18n[l];
+        }
+      }
+      if (Object.keys(cleanI18n).length > 0) {
+        rest.i18n = cleanI18n;
+      }
+    }
+    return rest;
+  }
+
   const PUBLIC_CONTENT_PROJECTION = { _id: 0, updated_by: 0, admin_managed: 0 };
 
   async function listArticles(category) {
     const q = { status: "PUBLISHED" };
     if (category) q.category = String(category);
     const list = await db.collection("articles").find(q, { projection: PUBLIC_CONTENT_PROJECTION }).toArray();
-    return list.map(normalizeArticleMedia);
+    return list.map((doc) => sanitizePublicContentDoc(normalizeArticleMedia(doc), "article"));
   }
 
   async function getArticleDetail(slug) {
@@ -470,7 +489,8 @@ function createCatalogRepo({ db, searchService }) {
       .collection("articles")
       .findOne({ slug, status: "PUBLISHED" }, { projection: PUBLIC_CONTENT_PROJECTION });
     if (!rawArticle) return null;
-    const article = normalizeArticleMedia(rawArticle);
+    const langs = reviewedLangs(rawArticle, "article");
+    const article = sanitizePublicContentDoc(normalizeArticleMedia(rawArticle), "article");
     const related = (
       await db
         .collection("articles")
@@ -494,7 +514,7 @@ function createCatalogRepo({ db, searchService }) {
         .filter(Boolean)
         .map((p) => presentProduct(p, now));
     }
-    return { article, related, products };
+    return { article, related, products, langs };
   }
 
   async function recipesPreview() {
@@ -515,17 +535,20 @@ function createCatalogRepo({ db, searchService }) {
   }
 
   async function listRecipes() {
-    return db
+    const list = await db
       .collection("recipes")
       .find({ status: "PUBLISHED" }, { projection: PUBLIC_CONTENT_PROJECTION })
       .toArray();
+    return list.map((doc) => sanitizePublicContentDoc(doc, "recipe"));
   }
 
   async function getRecipeDetail(slug) {
-    const recipe = await db
+    const rawRecipe = await db
       .collection("recipes")
       .findOne({ slug, status: "PUBLISHED" }, { projection: PUBLIC_CONTENT_PROJECTION });
-    if (!recipe) return null;
+    if (!rawRecipe) return null;
+    const langs = reviewedLangs(rawRecipe, "recipe");
+    const recipe = sanitizePublicContentDoc(rawRecipe, "recipe");
     const related = await db
       .collection("recipes")
       .find(
@@ -566,7 +589,7 @@ function createCatalogRepo({ db, searchService }) {
           .map((p) => presentProduct(p, now));
       }
     }
-    return { recipe, related, products };
+    return { recipe, related, products, langs };
   }
 
   async function listFarmers() {

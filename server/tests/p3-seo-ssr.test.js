@@ -127,8 +127,8 @@ test("Multilingual routes set html lang, og:locale, canonical, and per-document 
         stock: 20,
         status: "PUBLISHED",
         i18n: {
-          hi: { reviewed: true, name: "कंधमाल हल्दी" },
-          or: { reviewed: false, name: "Unreviewed draft" },
+          hi: { reviewed: true, name: "कंधमाल हल्दी", description: "एकल-मूल कंधमाल हल्दी।" },
+          or: { reviewed: false, name: "Unreviewed draft", description: "Draft" },
         },
       },
     },
@@ -849,6 +849,622 @@ test("M1: Variant has_detail_route and canonical_slug redirect 301 safely, preve
     assert.ok(sitemap.body.includes("/en/product/canon-self-millet"));
     for (const excluded of ["no-route-with-canon", "no-route-group-sibling", "no-route-orphan", "draft-target-sku", "canon-ext-url"]) {
       assert.ok(!sitemap.body.includes(excluded), `sitemap must exclude ${excluded}`);
+    }
+  } finally {
+    await srv.close();
+  }
+});
+
+test("P3 Phase 3 P0: Homepage SSR & client emit consistent Organization + distinct WebSite schema without duplicates", async () => {
+  const { buildOrganizationSchema, buildWebSiteSchema } = require("../services/seo-html");
+  assert.ok(fs.existsSync(path.resolve(__dirname, "../../frontend/public/icon-512.png")));
+
+  const state = await createMockState();
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    for (const [route, expectedLocale] of [
+      ["/", "en"],
+      ["/en", "en"],
+      ["/hi", "hi"],
+      ["/or", "or"],
+    ]) {
+      const res = await rawRequest(srv.baseUrl, route);
+      assert.equal(res.status, 200);
+      const blocks = extractJsonLdBlocks(res.body);
+      const orgBlocks = blocks.filter((b) => b.parsed["@type"] === "Organization");
+      const siteBlocks = blocks.filter((b) => b.parsed["@type"] === "WebSite");
+      assert.equal(orgBlocks.length, 1, `${route} must emit exactly 1 Organization schema`);
+      assert.equal(siteBlocks.length, 1, `${route} must emit exactly 1 WebSite schema`);
+
+      assert.deepEqual(orgBlocks[0].parsed, buildOrganizationSchema("https://aaharnest.com"));
+      assert.equal(orgBlocks[0].parsed.name, "AaharNest");
+      assert.equal(orgBlocks[0].parsed.url, "https://aaharnest.com");
+      assert.equal(orgBlocks[0].parsed.logo["@type"], "ImageObject");
+      assert.equal(orgBlocks[0].parsed.logo.url, "https://aaharnest.com/icon-512.png");
+      assert.equal(orgBlocks[0].parsed.contactPoint.email, "customercare@aaharnest.com");
+      assert.equal(orgBlocks[0].parsed.contactPoint.contactType, "customer service");
+      assert.equal(orgBlocks[0].parsed.telephone, undefined);
+      assert.equal(orgBlocks[0].parsed.address, undefined);
+
+      assert.deepEqual(siteBlocks[0].parsed, buildWebSiteSchema("https://aaharnest.com", expectedLocale));
+      assert.equal(siteBlocks[0].parsed.name, "AaharNest");
+      assert.equal(siteBlocks[0].parsed.url, "https://aaharnest.com");
+      assert.equal(
+        siteBlocks[0].parsed.potentialAction.target,
+        `https://aaharnest.com/${expectedLocale}/shop?q={search_term_string}`
+      );
+    }
+
+    // Verify frontend mirrored builder + Home.jsx mobile/desktop parity + built bundle
+    const schemaSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../frontend/src/lib/seoSchema.js"),
+      "utf8"
+    );
+    assert.ok(schemaSrc.includes("customercare@aaharnest.com"));
+    assert.ok(schemaSrc.includes("/icon-512.png"));
+    assert.ok(schemaSrc.includes('"@type": "WebSite"'));
+
+    const homeSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../frontend/src/pages/Home.jsx"),
+      "utf8"
+    );
+    assert.match(homeSrc, /function MobileHomePage\(\)\s*\{\s*useHomepageSEO\(\)/);
+    assert.match(homeSrc, /function DesktopHome\(\)[\s\S]*?useHomepageSEO\(\)/);
+
+    const staticJsDir = path.join(BUILD_DIR, "static", "js");
+    const mainBundle = fs.readdirSync(staticJsDir).find((f) => /^main\..*\.js$/.test(f));
+    const bundleContent = fs.readFileSync(path.join(staticJsDir, mainBundle), "utf8");
+    assert.ok(bundleContent.includes("customercare@aaharnest.com"));
+    assert.ok(bundleContent.includes("icon-512.png"));
+    assert.ok(bundleContent.includes("WebSite"));
+  } finally {
+    await srv.close();
+  }
+});
+
+test("P3 Phase 3 P0: Recipes & Articles API return reviewed-only langs, strip unreviewed/admin fields, and align SSR/client metadata", async () => {
+  const state = await createMockState();
+  await state.db.collection("recipes").insertOne({
+    slug: "p0-english-only-pitha",
+    title: "English Only Pitha",
+    summary: "Steamed millet cake.",
+    category: "Breakfast",
+    image: "/images/pitha.webp",
+    ingredients: ["1 cup ragi"],
+    total: "20 min",
+    status: "PUBLISHED",
+    updated_by: "staff@aaharnest.local",
+    admin_managed: true,
+    i18n: {
+      hi: { reviewed: false, title: "Unreviewed Hindi Draft" },
+      ta: { reviewed: true, title: "" }, // reviewed true but empty required content must be excluded
+    },
+  });
+  await state.db.collection("recipes").insertOne({
+    slug: "p0-reviewed-hi-khichdi",
+    title: "Millet Khichdi",
+    summary: "Warm comfort food.",
+    category: "Lunch",
+    image: "/images/khichdi.webp",
+    ingredients: ["1 cup millet"],
+    total: "30 min",
+    status: "PUBLISHED",
+    updated_by: "staff@aaharnest.local",
+    admin_managed: true,
+    i18n: {
+      hi: { reviewed: true, title: "मिलेट खिचड़ी", summary: "पौष्टिक खिचड़ी" },
+      or: { reviewed: false, title: "Draft Odia Title" },
+    },
+  });
+  await state.db.collection("articles").insertOne({
+    slug: "p0-reviewed-hi-article",
+    title: "Millet Benefits Guide",
+    summary: "Guide to whole grains.",
+    image: "/images/hero-idli.webp",
+    status: "PUBLISHED",
+    created_at: "2026-11-01T00:00:00Z",
+    updated_by: "editor@aaharnest.local",
+    admin_managed: true,
+    i18n: {
+      hi: { reviewed: true, title: "मिलेट के फायदे", summary: "साबुत अनाज गाइड" },
+      te: { reviewed: false, title: "Unreviewed Telugu Draft" },
+    },
+  });
+
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    // 1. English-only recipe API strips internal fields & unreviewed/empty i18n drafts
+    const recEnApi = await rawRequest(srv.baseUrl, "/api/recipes/p0-english-only-pitha");
+    assert.equal(recEnApi.status, 200);
+    const recEnData = JSON.parse(recEnApi.body);
+    assert.deepEqual(recEnData.langs, ["en"]);
+    assert.equal(recEnData.recipe.updated_by, undefined);
+    assert.equal(recEnData.recipe.admin_managed, undefined);
+    assert.equal(recEnData.recipe.i18n, undefined);
+
+    // 2. Reviewed Hindi recipe API keeps hi, strips unreviewed or draft
+    const recHiApi = await rawRequest(srv.baseUrl, "/api/recipes/p0-reviewed-hi-khichdi");
+    assert.equal(recHiApi.status, 200);
+    const recHiData = JSON.parse(recHiApi.body);
+    assert.deepEqual(recHiData.langs, ["en", "hi"]);
+    assert.equal(recHiData.recipe.updated_by, undefined);
+    assert.equal(recHiData.recipe.admin_managed, undefined);
+    assert.equal(recHiData.recipe.i18n?.hi?.title, "मिलेट खिचड़ी");
+    assert.equal(recHiData.recipe.i18n?.or, undefined);
+
+    // 3. Reviewed Hindi article API returns langs, normalizes hero-idli, strips unreviewed te
+    const artApi = await rawRequest(srv.baseUrl, "/api/articles/p0-reviewed-hi-article");
+    assert.equal(artApi.status, 200);
+    const artData = JSON.parse(artApi.body);
+    assert.deepEqual(artData.langs, ["en", "hi"]);
+    assert.equal(artData.article.image, "/images/dish-idli.webp");
+    assert.equal(artData.article.updated_by, undefined);
+    assert.equal(artData.article.admin_managed, undefined);
+    assert.equal(artData.article.i18n?.te, undefined);
+
+    // 4. SSR canonical & hreflang on unreviewed /or/ preserves /en/ canonical and excludes or
+    const ssrRecOr = await rawRequest(srv.baseUrl, "/or/recipes/p0-reviewed-hi-khichdi");
+    assert.equal(ssrRecOr.status, 200);
+    assert.match(ssrRecOr.body, /<html\b[^>]*lang="or"/i);
+    assert.match(
+      ssrRecOr.body,
+      /<link\s+rel="canonical"\s+href="https:\/\/aaharnest\.com\/en\/recipes\/p0-reviewed-hi-khichdi"\s*\/>/
+    );
+    assert.doesNotMatch(ssrRecOr.body, /hreflang="or"/i);
+    assert.match(ssrRecOr.body, /hreflang="hi"/i);
+
+    const ssrArtOr = await rawRequest(srv.baseUrl, "/or/articles/p0-reviewed-hi-article");
+    assert.equal(ssrArtOr.status, 200);
+    assert.match(
+      ssrArtOr.body,
+      /<link\s+rel="canonical"\s+href="https:\/\/aaharnest\.com\/en\/articles\/p0-reviewed-hi-article"\s*\/>/
+    );
+    assert.doesNotMatch(ssrArtOr.body, /hreflang="or"/i);
+
+    // 5. Client Recipes.jsx & Articles.jsx wire d.langs into useSEO
+    const recipesSrc = fs.readFileSync(path.resolve(__dirname, "../../frontend/src/pages/Recipes.jsx"), "utf8");
+    const articlesSrc = fs.readFileSync(path.resolve(__dirname, "../../frontend/src/pages/Articles.jsx"), "utf8");
+    assert.match(recipesSrc, /langs:\s*recipeLangs/);
+    assert.match(articlesSrc, /langs:\s*articleLangs/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("P3 Phase 3 P0: Product & Offer JSON-LD URLs match canonical URL on reviewed and unreviewed locales", async () => {
+  const state = await createMockState();
+  await state.db.collection("products").insertOne({
+    slug: "p0-canonical-parity-dal",
+    name: "Kalahandi Moong Dal",
+    category: "organic-pulses-dals",
+    short_description: "Unpolished organic moong dal.",
+    description: "Unpolished green moong dal from Kalahandi.",
+    price: 175,
+    mrp: 200,
+    stock: 30,
+    sku: "DAL-P0-01",
+    status: "PUBLISHED",
+    i18n: {
+      hi: { reviewed: true, name: "कालाहांडी मूंग दाल", description: "बिना पॉलिश की मूंग दाल" },
+      ta: { reviewed: false, name: "Draft Tamil" },
+    },
+  });
+
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    // 1. Reviewed Hindi route uses /hi/product/... canonical across link, og:url, Product.url, Offer.url
+    const hiRes = await rawRequest(srv.baseUrl, "/hi/product/p0-canonical-parity-dal");
+    assert.equal(hiRes.status, 200);
+    const hiUrl = "https://aaharnest.com/hi/product/p0-canonical-parity-dal";
+    assert.match(hiRes.body, new RegExp(`<link\\s+rel="canonical"\\s+href="${hiUrl}"\\s*/>`));
+    assert.match(hiRes.body, new RegExp(`<meta\\s+property="og:url"\\s+content="${hiUrl}"\\s*/>`));
+    const hiProd = extractJsonLdBlocks(hiRes.body).find((b) => b.parsed["@type"] === "Product")?.parsed;
+    assert.equal(hiProd.url, hiUrl);
+    assert.equal(hiProd.offers.url, hiUrl);
+
+    // 2. Unreviewed Tamil route falls back to /en/product/... canonical across link, og:url, Product.url, Offer.url
+    const taRes = await rawRequest(srv.baseUrl, "/ta/product/p0-canonical-parity-dal");
+    assert.equal(taRes.status, 200);
+    const enUrl = "https://aaharnest.com/en/product/p0-canonical-parity-dal";
+    assert.match(taRes.body, new RegExp(`<link\\s+rel="canonical"\\s+href="${enUrl}"\\s*/>`));
+    assert.match(taRes.body, new RegExp(`<meta\\s+property="og:url"\\s+content="${enUrl}"\\s*/>`));
+    const taProd = extractJsonLdBlocks(taRes.body).find((b) => b.parsed["@type"] === "Product")?.parsed;
+    assert.equal(taProd.url, enUrl);
+    assert.equal(taProd.offers.url, enUrl);
+
+    // 3. Client hook uses canonLang (not raw window.location.pathname) for Product & Offer urls
+    const hookSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../frontend/src/hooks/useProductSEO.js"),
+      "utf8"
+    );
+    assert.ok(hookSrc.includes("canonLang"));
+    assert.ok(hookSrc.includes("`${origin}/${canonLang}/product/${encodeURIComponent(p.slug || slug)}`"));
+    assert.ok(!hookSrc.includes("`${origin}${window.location.pathname}`"));
+  } finally {
+    await srv.close();
+  }
+});
+
+test("M1 Remediation: Entity-specific reviewedLangs rules reject incomplete translations across API, SSR, sitemap, and frontend", async () => {
+  const vm = require("vm");
+  const { reviewedLangs } = require("../services/seo-origin");
+
+  // Extract and execute deriveReviewedLangs from frontend/src/hooks/useProductSEO.js for parity checks
+  const hookSrc = fs.readFileSync(
+    path.resolve(__dirname, "../../frontend/src/hooks/useProductSEO.js"),
+    "utf8"
+  );
+  const fnMatch = hookSrc.match(/function deriveReviewedLangs\(i18n\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(fnMatch, "deriveReviewedLangs helper must exist in useProductSEO.js");
+  const sandbox = { SEO_LANGS: ["en", "hi", "or", "bn", "gu", "ta", "te"] };
+  vm.runInNewContext(`${fnMatch[0]}; this.deriveReviewedLangs = deriveReviewedLangs;`, sandbox);
+  const frontendDeriveProductLangs = sandbox.deriveReviewedLangs;
+
+  // 1. Direct Product unit rules (positive & negative)
+  const productDoc = {
+    slug: "m1-product-rules",
+    i18n: {
+      hi: { reviewed: true, name: "हिन्दी नाम", description: "विवरण" }, // complete -> accepted
+      or: { reviewed: true, name: "ଓଡ଼ିଆ ନାମ" }, // name only -> rejected
+      bn: { reviewed: true, description: "শুধু বিবরণ" }, // description only -> rejected
+      gu: { reviewed: true, name: "ગુજરાતી નામ", description: "   \t\n " }, // whitespace desc -> rejected
+      ta: { reviewed: false, name: "தமிழ் பெயர்", description: "விளக்கம்" }, // unreviewed -> rejected
+      te: { reviewed: true, name: "తెలుగు పేరు", short_description: "సంక్షిప్త వివరణ" }, // name + short_description -> accepted
+    },
+  };
+  assert.deepEqual(reviewedLangs(productDoc, "product"), ["en", "hi", "te"]);
+  assert.deepEqual(Array.from(frontendDeriveProductLangs(productDoc.i18n)), ["en", "hi", "te"]);
+
+  // 2. Direct Recipe unit rules
+  const recipeDoc = {
+    slug: "m1-recipe-rules",
+    i18n: {
+      hi: { reviewed: true, title: "रागी माल्ट", summary: "पौष्टिक पेय" }, // title + summary -> accepted
+      or: { reviewed: true, title: "ମାଣ୍ଡିଆ ଜାଉ", steps: ["ପାଣି ଗରମ କରନ୍ତୁ"] }, // title + steps -> accepted
+      bn: { reviewed: true, title: "শিরোনাম মাত্র" }, // title only -> rejected
+      gu: { reviewed: true, name: "માત્ર નામ" }, // name only -> rejected
+      ta: { reviewed: true, title: "தலைப்பு", summary: "   ", steps: ["   "] }, // whitespace only -> rejected
+      te: { reviewed: false, title: "తెలుగు", summary: "పూర్తి వివరణ" }, // unreviewed -> rejected
+    },
+  };
+  assert.deepEqual(reviewedLangs(recipeDoc, "recipe"), ["en", "hi", "or"]);
+
+  // 3. Direct Article unit rules
+  const articleDoc = {
+    slug: "m1-article-rules",
+    i18n: {
+      hi: { reviewed: true, title: "मिलेट गाइड", summary: "साबुत अनाज" }, // title + summary -> accepted
+      or: { reviewed: true, title: "ମିଲେଟ୍ ଗାଇଡ୍", sections: [{ type: "p", text: "ସମ୍ପୂର୍ଣ୍ଣ ବିବରଣୀ" }] }, // title + sections -> accepted
+      bn: { reviewed: true, title: "শুধু শিরোনাম" }, // title only -> rejected
+      gu: { reviewed: true, name: "માત્ર નામ" }, // name only -> rejected
+      ta: { reviewed: true, title: "தலைப்பு", summary: "  ", sections: [{ type: "p", text: "   " }] }, // empty sections/summary -> rejected
+    },
+  };
+  assert.deepEqual(reviewedLangs(articleDoc, "article"), ["en", "hi", "or"]);
+
+  // 4. End-to-end HTTP checks across /api, /sitemap.xml, and SSR HTML
+  const state = await createMockState();
+  await state.db.collection("products").insertOne({
+    slug: "m1-e2e-product",
+    name: "M1 E2E Product",
+    category: "spices",
+    description: "Valid English description.",
+    price: 150,
+    mrp: 180,
+    stock: 10,
+    status: "PUBLISHED",
+    i18n: {
+      hi: { reviewed: true, name: "हिन्दी मसाला", description: "शुद्ध मसाला विवरण।" }, // accepted
+      or: { reviewed: true, name: "ଓଡ଼ିଆ ନାମ" }, // name only -> rejected
+      bn: { reviewed: true, description: "শুধু বিবরণ" }, // description only -> rejected
+      gu: { reviewed: true, name: "નામ", description: "   " }, // whitespace desc -> rejected
+      ta: { reviewed: false, name: "தமிழ்", description: "முழு விவரம்" }, // reviewed: false -> rejected
+    },
+  });
+  await state.db.collection("recipes").insertOne({
+    slug: "m1-e2e-recipe",
+    title: "M1 E2E Recipe",
+    summary: "English summary.",
+    category: "Breakfast",
+    image: "/images/r.webp",
+    ingredients: ["1 cup millet"],
+    total: "15 min",
+    status: "PUBLISHED",
+    i18n: {
+      hi: { reviewed: true, title: "हिन्दी रेसिपी", summary: "रेसिपी सारांश" }, // accepted
+      or: { reviewed: true, title: "କେବଳ ଶୀର୍ଷକ" }, // title only -> rejected
+      bn: { reviewed: true, name: "শুধু নাম", summary: "সারাংশ" }, // wrong field (name instead of title) -> rejected
+      gu: { reviewed: true, title: "શીર્ષક", summary: "   ", steps: [] }, // empty content -> rejected
+    },
+  });
+  await state.db.collection("articles").insertOne({
+    slug: "m1-e2e-article",
+    title: "M1 E2E Article",
+    summary: "English article summary.",
+    image: "/images/a.webp",
+    status: "PUBLISHED",
+    i18n: {
+      hi: { reviewed: true, title: "हिन्दी लेख", sections: [{ type: "p", text: "पूर्ण लेख।" }] }, // accepted
+      or: { reviewed: true, title: "କେବଳ ଶୀର୍ଷକ" }, // title only -> rejected
+      bn: { reviewed: true, name: "শুধু নাম", body: "বিস্তারিত" }, // name only -> rejected
+      gu: { reviewed: true, title: "શીર્ષક", summary: "  ", sections: [] }, // empty content -> rejected
+    },
+  });
+
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    // API endpoints
+    const seoProd = JSON.parse((await rawRequest(srv.baseUrl, "/api/seo/product/m1-e2e-product?lang=or")).body);
+    assert.deepEqual(seoProd.langs, ["en", "hi"]);
+    assert.equal(seoProd.translation, null, "name-only rejected locale must not return translation");
+
+    const recList = JSON.parse((await rawRequest(srv.baseUrl, "/api/recipes")).body);
+    const listedRec = recList.recipes.find((r) => r.slug === "m1-e2e-recipe");
+    assert.ok(listedRec);
+    assert.deepEqual(Object.keys(listedRec.i18n || {}), ["hi"]);
+
+    const recDet = JSON.parse((await rawRequest(srv.baseUrl, "/api/recipes/m1-e2e-recipe")).body);
+    assert.deepEqual(recDet.langs, ["en", "hi"]);
+    assert.deepEqual(Object.keys(recDet.recipe.i18n || {}), ["hi"]);
+
+    const artList = JSON.parse((await rawRequest(srv.baseUrl, "/api/articles")).body);
+    const listedArt = artList.articles.find((a) => a.slug === "m1-e2e-article");
+    assert.ok(listedArt);
+    assert.deepEqual(Object.keys(listedArt.i18n || {}), ["hi"]);
+
+    const artDet = JSON.parse((await rawRequest(srv.baseUrl, "/api/articles/m1-e2e-article")).body);
+    assert.deepEqual(artDet.langs, ["en", "hi"]);
+    assert.deepEqual(Object.keys(artDet.article.i18n || {}), ["hi"]);
+
+    // SSR hreflang & canonical fallback for incomplete translations (/or/ must fall back to /en/)
+    for (const [kind, slug] of [
+      ["product", "m1-e2e-product"],
+      ["recipes", "m1-e2e-recipe"],
+      ["articles", "m1-e2e-article"],
+    ]) {
+      const orRes = await rawRequest(srv.baseUrl, `/or/${kind}/${slug}`);
+      assert.equal(orRes.status, 200);
+      assert.match(
+        orRes.body,
+        new RegExp(`<link\\s+rel="canonical"\\s+href="https://aaharnest\\.com/en/${kind}/${slug}"\\s*/>`)
+      );
+      assert.match(orRes.body, /hreflang="hi"/i);
+      for (const badLoc of ["or", "bn", "gu", "ta", "te"]) {
+        assert.doesNotMatch(orRes.body, new RegExp(`hreflang="${badLoc}"`, "i"));
+      }
+      if (kind === "product") {
+        const prodLd = extractJsonLdBlocks(orRes.body).find((b) => b.parsed["@type"] === "Product")?.parsed;
+        assert.equal(prodLd.url, `https://aaharnest.com/en/product/${slug}`);
+        assert.equal(prodLd.offers.url, `https://aaharnest.com/en/product/${slug}`);
+      }
+    }
+
+    // Sitemap parity: includes en & hi only, excludes incomplete or/bn/gu/ta/te
+    const sitemap = await rawRequest(srv.baseUrl, "/sitemap.xml");
+    assert.equal(sitemap.status, 200);
+    for (const [kind, slug] of [
+      ["product", "m1-e2e-product"],
+      ["recipes", "m1-e2e-recipe"],
+      ["articles", "m1-e2e-article"],
+    ]) {
+      assert.ok(sitemap.body.includes(`https://aaharnest.com/en/${kind}/${slug}`));
+      assert.ok(sitemap.body.includes(`https://aaharnest.com/hi/${kind}/${slug}`));
+      for (const badLoc of ["or", "bn", "gu", "ta", "te"]) {
+        assert.ok(!sitemap.body.includes(`https://aaharnest.com/${badLoc}/${kind}/${slug}`));
+      }
+    }
+  } finally {
+    await srv.close();
+  }
+});
+
+test("M1-R1 & L4: Article section-type rules reject heading-only sections and Product server/client agree on whitespace description fallback", async () => {
+  const vm = require("vm");
+  const { reviewedLangs } = require("../services/seo-origin");
+
+  // Extract deriveReviewedLangs from frontend/src/hooks/useProductSEO.js
+  const hookSrc = fs.readFileSync(
+    path.resolve(__dirname, "../../frontend/src/hooks/useProductSEO.js"),
+    "utf8"
+  );
+  const fnMatch = hookSrc.match(/function deriveReviewedLangs\(i18n\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(fnMatch, "deriveReviewedLangs helper must exist in useProductSEO.js");
+  const sandbox = { SEO_LANGS: ["en", "hi", "or", "bn", "gu", "ta", "te"] };
+  vm.runInNewContext(`${fnMatch[0]}; this.deriveReviewedLangs = deriveReviewedLangs;`, sandbox);
+  const frontendDeriveProductLangs = sandbox.deriveReviewedLangs;
+
+  // L4: Whitespace-only description + meaningful short_description must match identically on server & frontend
+  const l4ProductDoc = {
+    slug: "l4-whitespace-desc-product",
+    i18n: {
+      hi: { reviewed: true, name: "कंधमाल हल्दी", description: "   \t\n ", short_description: "सुगंधित मसाला" }, // accepted
+      or: { reviewed: true, name: "ଓଡ଼ିଆ ନାମ", description: "   ", short_description: "\t " }, // both whitespace -> rejected
+      bn: { reviewed: true, name: "   ", description: "", short_description: "সংক্ষিপ্ত বিবরণ" }, // whitespace name -> rejected
+    },
+  };
+  assert.deepEqual(reviewedLangs(l4ProductDoc, "product"), ["en", "hi"]);
+  assert.deepEqual(Array.from(frontendDeriveProductLangs(l4ProductDoc.i18n)), ["en", "hi"]);
+
+  // M1-R1 Unit assertions covering all Article negative & positive rules
+  const unitNegArticle = {
+    slug: "m1-r1-neg-unit",
+    i18n: {
+      hi: { reviewed: true, title: "केवल शीर्षक", sections: [{ type: "h", text: "Article heading" }] }, // heading only -> rejected
+      or: {
+        reviewed: true,
+        title: "ଶୀର୍ଷକ ଏବଂ ଖାଲି ପାରା",
+        sections: [{ type: "h", text: "Article heading" }, { type: "p", text: "   \t " }],
+      }, // heading + empty p -> rejected
+      bn: {
+        reviewed: true,
+        title: "শিরোনাম ও খালি তালিকা",
+        sections: [{ type: "h", text: "Article heading" }, { type: "ul", items: ["", "   "] }],
+      }, // heading + empty ul -> rejected
+      gu: {
+        reviewed: true,
+        title: "શીર્ષક અને ખાલી સારાંશ",
+        summary: "  \n ",
+        sections: [{ type: "h", text: "Article heading" }],
+      }, // heading + whitespace summary -> rejected
+      ta: {
+        reviewed: false,
+        title: "முழு கட்டுரை",
+        summary: "முழுமையான சுருக்கம்",
+        sections: [{ type: "p", text: "முழு பத்தி." }],
+      }, // complete content but reviewed: false -> rejected
+      te: {
+        reviewed: true,
+        title: "తెలియని విభాగం",
+        sections: [{ type: "blockquote", text: "Unknown section type" }],
+      }, // unknown section type -> rejected
+    },
+  };
+  assert.deepEqual(reviewedLangs(unitNegArticle, "article"), ["en"]);
+
+  const unitPosArticle = {
+    slug: "m1-r1-pos-unit",
+    i18n: {
+      hi: { reviewed: true, title: "पारा लेख", sections: [{ type: "h", text: "शीर्षक" }, { type: "p", text: "सार्थक अनुच्छेद।" }] }, // p section -> accepted
+      or: { reviewed: true, title: "ତାଲିକା ଲେଖା", sections: [{ type: "h", text: "ଶୀର୍ଷକ" }, { type: "ul", items: ["   ", "ପ୍ରଥମ ବିନ୍ଦୁ"] }] }, // ul with meaningful item -> accepted
+      bn: { reviewed: true, title: "সারাংশ নিবন্ধ", summary: "নিবন্ধের মূল সারসংক্ষেপ।" }, // summary -> accepted
+      gu: { reviewed: true, title: "વર્ણન લેખ", description: "લેખનું સંપૂર્ણ વર્ણન." }, // description -> accepted
+    },
+  };
+  assert.deepEqual(reviewedLangs(unitPosArticle, "article"), ["en", "hi", "or", "bn", "gu"]);
+
+  // End-to-end HTTP checks across /api/articles, /api/articles/:slug, SSR HTML, and /sitemap.xml
+  const state = await createMockState();
+  await state.db.collection("articles").insertOne({
+    slug: "m1-r1-negative-article",
+    title: "M1-R1 Negative Article",
+    summary: "English summary.",
+    image: "/images/a-neg.webp",
+    status: "PUBLISHED",
+    updated_by: "editor@aaharnest.com",
+    admin_managed: true,
+    i18n: {
+      hi: { reviewed: true, title: "केवल शीर्षक", sections: [{ type: "h", text: "Article heading" }] },
+      or: {
+        reviewed: true,
+        title: "ଶୀର୍ଷକ + ଖାଲି ପାରା",
+        sections: [{ type: "h", text: "Article heading" }, { type: "p", text: "   " }],
+      },
+      bn: {
+        reviewed: true,
+        title: "শিরোনাম + খালি তালিকা",
+        sections: [{ type: "h", text: "Article heading" }, { type: "ul", items: ["", "  "] }],
+      },
+      gu: {
+        reviewed: true,
+        title: "શીર્ષક + ખાલી સારાંશ",
+        summary: "   \n ",
+        sections: [{ type: "h", text: "Article heading" }],
+      },
+      ta: {
+        reviewed: false,
+        title: "தமிழ் கட்டுரை",
+        summary: "முழு சுருக்கம்",
+        sections: [{ type: "p", text: "முழு உரை." }],
+      },
+    },
+  });
+  await state.db.collection("articles").insertOne({
+    slug: "m1-r1-positive-article",
+    title: "M1-R1 Positive Article",
+    summary: "English summary.",
+    image: "/images/a-pos.webp",
+    status: "PUBLISHED",
+    updated_by: "editor@aaharnest.com",
+    admin_managed: true,
+    i18n: {
+      hi: { reviewed: true, title: "हिन्दी पारा", sections: [{ type: "h", text: "शीर्षक" }, { type: "p", text: "मुख्य पाठ।" }] }, // p -> accepted
+      or: { reviewed: true, title: "ଓଡ଼ିଆ ତାଲିକା", sections: [{ type: "h", text: "ଶୀର୍ଷକ" }, { type: "ul", items: ["  ", "ବିନ୍ଦୁ ୧"] }] }, // ul -> accepted
+      bn: { reviewed: true, title: "বাংলা সারাংশ", summary: "সার্থক সারাংশ।" }, // summary -> accepted
+      gu: { reviewed: true, title: "ગુજરાતી વર્ણન", description: "સાર્થક વર્ણન." }, // description -> accepted
+      ta: { reviewed: true, title: "தலைப்பு மட்டும்", sections: [{ type: "h", text: "Article heading" }] }, // heading-only in mixed article -> rejected
+    },
+  });
+
+  const srv = await startServer({
+    dbState: state,
+    envOverrides: { APP_ENV: "production", APP_URL: "https://aaharnest.com" },
+  });
+  try {
+    // 1. /api/articles listing excludes rejected locales and internal metadata
+    const listRes = JSON.parse((await rawRequest(srv.baseUrl, "/api/articles")).body);
+    const listedNeg = listRes.articles.find((a) => a.slug === "m1-r1-negative-article");
+    assert.ok(listedNeg);
+    assert.equal(listedNeg.i18n, undefined);
+    assert.equal(listedNeg.updated_by, undefined);
+    assert.equal(listedNeg.admin_managed, undefined);
+
+    const listedPos = listRes.articles.find((a) => a.slug === "m1-r1-positive-article");
+    assert.ok(listedPos);
+    assert.deepEqual(Object.keys(listedPos.i18n || {}), ["hi", "or", "bn", "gu"]);
+    assert.equal(listedPos.updated_by, undefined);
+    assert.equal(listedPos.admin_managed, undefined);
+
+    // 2. /api/articles/:slug detail langs + sanitized i18n
+    const detNeg = JSON.parse((await rawRequest(srv.baseUrl, "/api/articles/m1-r1-negative-article")).body);
+    assert.deepEqual(detNeg.langs, ["en"]);
+    assert.equal(detNeg.article.i18n, undefined);
+
+    const detPos = JSON.parse((await rawRequest(srv.baseUrl, "/api/articles/m1-r1-positive-article")).body);
+    assert.deepEqual(detPos.langs, ["en", "hi", "or", "bn", "gu"]);
+    assert.deepEqual(Object.keys(detPos.article.i18n || {}), ["hi", "or", "bn", "gu"]);
+
+    // 3. SSR canonical & hreflang verification
+    const negHiSsr = await rawRequest(srv.baseUrl, "/hi/articles/m1-r1-negative-article");
+    assert.equal(negHiSsr.status, 200);
+    assert.match(
+      negHiSsr.body,
+      /<link\s+rel="canonical"\s+href="https:\/\/aaharnest\.com\/en\/articles\/m1-r1-negative-article"\s*\/>/
+    );
+    assert.doesNotMatch(negHiSsr.body, /hreflang="/i);
+
+    const posOrSsr = await rawRequest(srv.baseUrl, "/or/articles/m1-r1-positive-article");
+    assert.equal(posOrSsr.status, 200);
+    assert.match(
+      posOrSsr.body,
+      /<link\s+rel="canonical"\s+href="https:\/\/aaharnest\.com\/or\/articles\/m1-r1-positive-article"\s*\/>/
+    );
+    for (const okLoc of ["en", "hi", "or", "bn", "gu"]) {
+      assert.match(posOrSsr.body, new RegExp(`hreflang="${okLoc}"`, "i"));
+    }
+    assert.doesNotMatch(posOrSsr.body, /hreflang="ta"/i);
+    assert.doesNotMatch(posOrSsr.body, /hreflang="te"/i);
+
+    const posTaSsr = await rawRequest(srv.baseUrl, "/ta/articles/m1-r1-positive-article");
+    assert.equal(posTaSsr.status, 200);
+    assert.match(
+      posTaSsr.body,
+      /<link\s+rel="canonical"\s+href="https:\/\/aaharnest\.com\/en\/articles\/m1-r1-positive-article"\s*\/>/
+    );
+
+    // 4. Production /sitemap.xml alternates
+    const sitemap = await rawRequest(srv.baseUrl, "/sitemap.xml");
+    assert.equal(sitemap.status, 200);
+    assert.ok(sitemap.body.includes("https://aaharnest.com/en/articles/m1-r1-negative-article"));
+    for (const loc of ["hi", "or", "bn", "gu", "ta", "te"]) {
+      assert.ok(!sitemap.body.includes(`https://aaharnest.com/${loc}/articles/m1-r1-negative-article`));
+    }
+    for (const okLoc of ["en", "hi", "or", "bn", "gu"]) {
+      assert.ok(sitemap.body.includes(`https://aaharnest.com/${okLoc}/articles/m1-r1-positive-article`));
+    }
+    for (const badLoc of ["ta", "te"]) {
+      assert.ok(!sitemap.body.includes(`https://aaharnest.com/${badLoc}/articles/m1-r1-positive-article`));
     }
   } finally {
     await srv.close();

@@ -116,7 +116,8 @@ export function useSEO({ title, description, jsonLd, image, noindex = false, bre
     metaTag("property", "og:site_name", "AaharNest"); metaTag("property", "og:locale", OG_LOCALE[lang] || "en_IN");
     metaTag("name", "twitter:card", "summary_large_image"); metaTag("name", "twitter:image", img);
     const scripts = [];
-    const blocks = [jsonLd, breadcrumbs?.length && { "@context": "https://schema.org", "@type": "BreadcrumbList",
+    const jsonLdItems = Array.isArray(jsonLd) ? jsonLd : [jsonLd];
+    const blocks = [...jsonLdItems, breadcrumbs?.length && { "@context": "https://schema.org", "@type": "BreadcrumbList",
       itemListElement: breadcrumbs.map((b, i) => ({ "@type": "ListItem", position: i + 1, name: b.name, item: `${origin}/${lang}${b.path}` })) }].filter(Boolean);
     if (title || blocks.length) {
       document.head.querySelectorAll('script[data-ssr-seo-ld="1"]').forEach((sc) => sc.remove());

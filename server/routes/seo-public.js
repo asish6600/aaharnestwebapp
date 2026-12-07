@@ -266,19 +266,19 @@ function createSeoPublicRouter({ config, getDbState, mountRootDirectives = true 
       for (const p of products) {
         if (!hasPublicDetailRoute(p)) continue;
         const slug = String(p.slug).trim();
-        addEntry(`/product/${encodeURIComponent(slug)}`, toLastmodDate(p.updated_at), "0.9", reviewedLangs(p));
+        addEntry(`/product/${encodeURIComponent(slug)}`, toLastmodDate(p.updated_at), "0.9", reviewedLangs(p, "product"));
       }
 
       for (const r of recipes) {
         const slug = String(r?.slug || "").trim();
         if (!slug) continue;
-        addEntry(`/recipes/${encodeURIComponent(slug)}`, toLastmodDate(r.updated_at), "0.7", reviewedLangs(r));
+        addEntry(`/recipes/${encodeURIComponent(slug)}`, toLastmodDate(r.updated_at), "0.7", reviewedLangs(r, "recipe"));
       }
 
       for (const a of articles) {
         const slug = String(a?.slug || "").trim();
         if (!slug) continue;
-        addEntry(`/articles/${encodeURIComponent(slug)}`, toLastmodDate(a.updated_at), "0.6", reviewedLangs(a));
+        addEntry(`/articles/${encodeURIComponent(slug)}`, toLastmodDate(a.updated_at), "0.6", reviewedLangs(a, "article"));
       }
 
       res.setHeader("Cache-Control", "public, max-age=300");

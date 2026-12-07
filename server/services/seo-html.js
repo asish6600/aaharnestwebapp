@@ -12,8 +12,44 @@ const {
 const DB_TIMEOUT_MS = 1500;
 const CONFIG_CACHE_TTL_MS = 15000;
 
+const HOME_TITLE = "AaharNest — Know Your Food. Choose with Confidence.";
 const HOME_DESC_DESKTOP =
   "A trusted Indian marketplace to discover thoughtfully sourced Indian pantry staples from Odisha — millets, dals, flours, spices and cold-pressed oils — with clear labels, honest ingredients and traditional recipes.";
+const CUSTOMER_CARE_EMAIL = "customercare@aaharnest.com";
+
+function buildOrganizationSchema(origin) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "AaharNest",
+    slogan: "Know your food. Choose with confidence.",
+    url: origin,
+    logo: {
+      "@type": "ImageObject",
+      url: `${origin}/icon-512.png`,
+    },
+    contactPoint: {
+      "@type": "ContactPoint",
+      email: CUSTOMER_CARE_EMAIL,
+      contactType: "customer service",
+    },
+  };
+}
+
+function buildWebSiteSchema(origin, lang = "en") {
+  const safeLang = LANGS.includes(lang) ? lang : "en";
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "AaharNest",
+    url: origin,
+    potentialAction: {
+      "@type": "SearchAction",
+      target: `${origin}/${safeLang}/shop?q={search_term_string}`,
+      "query-input": "required name=search_term_string",
+    },
+  };
+}
 
 const STATIC_PUBLIC_ROUTES = {
   "/shop": {
@@ -621,15 +657,9 @@ async function resolveHtmlPageRaw({ req, config, db }) {
       subPath: "",
       canonical: `${origin}/en`,
       langs: LANGS,
-      title: "AaharNest — Know Your Food. Choose with Confidence.",
+      title: HOME_TITLE,
       description: HOME_DESC_DESKTOP,
-      jsonLd: {
-        "@context": "https://schema.org",
-        "@type": "Organization",
-        name: "AaharNest",
-        slogan: "Know your food. Choose with confidence.",
-        url: origin,
-      },
+      jsonLd: [buildOrganizationSchema(origin), buildWebSiteSchema(origin, "en")],
     });
   }
 
@@ -650,15 +680,9 @@ async function resolveHtmlPageRaw({ req, config, db }) {
       subPath: "",
       canonical: `${origin}/${lang}`,
       langs: LANGS,
-      title: "AaharNest — Know Your Food. Choose with Confidence.",
+      title: HOME_TITLE,
       description: HOME_DESC_DESKTOP,
-      jsonLd: {
-        "@context": "https://schema.org",
-        "@type": "Organization",
-        name: "AaharNest",
-        slogan: "Know your food. Choose with confidence.",
-        url: origin,
-      },
+      jsonLd: [buildOrganizationSchema(origin), buildWebSiteSchema(origin, lang)],
     });
   }
 
@@ -793,13 +817,14 @@ async function resolveHtmlPageRaw({ req, config, db }) {
         }
 
         const p = presentProduct(raw, new Date());
-        const langs = reviewedLangs(raw);
+        const langs = reviewedLangs(raw, "product");
         const tr = lang !== "en" && langs.includes(lang) && raw.i18n?.[lang]?.reviewed ? raw.i18n[lang] : null;
         const name = tr?.name || p.name;
         const desc =
           raw.seo?.meta_description ||
           raw.seo_description ||
           tr?.description ||
+          tr?.short_description ||
           raw.short_description ||
           String(p.description || "").slice(0, 160);
         const noindex = Boolean(raw.seo?.noindex || raw.seo_noindex);
@@ -913,7 +938,7 @@ async function resolveHtmlPageRaw({ req, config, db }) {
         );
         if (!recipe) return notFoundMeta(lang);
         const noindex = Boolean(recipe.seo?.noindex);
-        const langs = noindex ? [] : reviewedLangs(recipe);
+        const langs = noindex ? [] : reviewedLangs(recipe, "recipe");
         const canonLang = langs.includes(lang) ? lang : "en";
         const canonical = `${origin}/${canonLang}/recipes/${encodeURIComponent(recipe.slug)}`;
         const recipeLd = {
@@ -955,7 +980,7 @@ async function resolveHtmlPageRaw({ req, config, db }) {
         if (!article) return notFoundMeta(lang);
         const image = normalizeArticleImage(article.image);
         const noindex = Boolean(article.seo?.noindex);
-        const langs = noindex ? [] : reviewedLangs(article);
+        const langs = noindex ? [] : reviewedLangs(article, "article");
         const canonLang = langs.includes(lang) ? lang : "en";
         const canonical = `${origin}/${canonLang}/articles/${encodeURIComponent(article.slug)}`;
         const title = article.seo?.seo_title || article.seo_title || `${article.title} · AaharNest`;
@@ -1074,6 +1099,8 @@ module.exports = {
   createSsrHtmlHandler,
   resolveHtmlPage,
   renderHtmlDocument,
+  buildOrganizationSchema,
+  buildWebSiteSchema,
   escapeHtml,
   safeJsonLd,
   sanitizeImageUrl,
