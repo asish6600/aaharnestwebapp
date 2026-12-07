@@ -50,6 +50,7 @@ function createApiRouter({
       p.startsWith("/me") ||
       p.startsWith("/cart") ||
       p.startsWith("/orders") ||
+      p.startsWith("/support") ||
       p.startsWith("/admin") ||
       p.startsWith("/studio")
     ) {

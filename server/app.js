@@ -7,6 +7,7 @@ const fs = require("fs");
 const { createApiRouter } = require("./routes");
 const { createSeoPublicRouter } = require("./routes/seo-public");
 const { createSsrHtmlHandler } = require("./services/seo-html");
+const { createTrustProxyFn } = require("./security/rate-limit");
 const { ROOT_DIR } = require("./config/env");
 
 const STATIC_PREFIXES = ["/images/", "/static/", "/brand/"];
@@ -28,7 +29,12 @@ function createApp({
   const app = express();
 
   app.disable("x-powered-by");
-  app.set("trust proxy", config.trustedProxyHops);
+  app.set(
+    "trust proxy",
+    config.trustedProxyHops > 0
+      ? createTrustProxyFn(config.trustedProxyHops, config.trustedProxyIps)
+      : false
+  );
 
   app.use(
     helmet({

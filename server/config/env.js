@@ -50,6 +50,10 @@ function loadConfig(env = process.env) {
   const port = cleanInt(env.PORT, 3000, { min: 1, max: 65535, name: "PORT" });
   const host = cleanStr(env.HOST, isProd ? "127.0.0.1" : "0.0.0.0");
   const trustedProxyHops = cleanInt(env.TRUSTED_PROXY_HOPS, 1, { min: 0, max: 10, name: "TRUSTED_PROXY_HOPS" });
+  const trustedProxyIps = cleanStr(env.TRUSTED_PROXY_IPS, "loopback")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const seedOnStartup = isProd ? false : cleanBool(env.SEED_ON_STARTUP, false);
 
   if (isProd) {
@@ -70,6 +74,7 @@ function loadConfig(env = process.env) {
     host,
     port,
     trustedProxyHops,
+    trustedProxyIps,
     mongoUrl,
     dbName,
     mongoTimeoutMs,

@@ -11,7 +11,6 @@ import { LangLink } from "@/components/LangLink";
 import api, { apiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
-const STORE_KEY = "an_support_chat_id";
 /* Chat language is independent of the site language: it starts from whatever the customer
    is browsing in, but they can switch it here without navigating away. */
 const CHAT_LANGS = [
@@ -63,6 +62,7 @@ export function SupportChat() {
   const [restoring, setRestoring] = useState(false);
   const endRef = useRef(null);
   const inputRef = useRef(null);
+  const checkedCurrentRef = useRef(false);
 
   // Follow the site language until the customer has made their own choice in the chat.
   const [langPinned, setLangPinned] = useState(false);
@@ -70,22 +70,23 @@ export function SupportChat() {
     if (!langPinned && !chatId) setChatLang(lang || "en");
   }, [lang, langPinned, chatId]);
 
-  // Resume an existing conversation on this browser, but never block the widget on it.
+  // Restore an active authorized conversation from HttpOnly chat capability cookie / user session on panel open.
   useEffect(() => {
-    const saved = typeof window !== "undefined" ? window.localStorage.getItem(STORE_KEY) : null;
-    if (!saved) return;
+    if (!open || chatId || checkedCurrentRef.current) return;
+    checkedCurrentRef.current = true;
     setRestoring(true);
     api
-      .get(`/support/chat/${saved}`)
+      .get("/support/chat/current")
       .then(({ data }) => {
-        setChatId(data.chat_id);
-        setMessages(data.messages || []);
-        if (data.lang) { setChatLang(data.lang); setLangPinned(true); }
-        setForm({ name: data.customer?.name || "", email: data.customer?.email || "", phone: data.customer?.phone || "" });
+        if (data?.active && data?.chat_id) {
+          setChatId(data.chat_id);
+          setMessages(data.messages || []);
+          if (data.lang) { setChatLang(data.lang); setLangPinned(true); }
+        }
       })
-      .catch(() => window.localStorage.removeItem(STORE_KEY))
+      .catch(() => {})
       .finally(() => setRestoring(false));
-  }, []);
+  }, [open, chatId]);
 
   useEffect(() => {
     if (open) endRef.current?.scrollIntoView({ block: "end" });
@@ -101,7 +102,6 @@ export function SupportChat() {
     setStarting(true);
     try {
       const { data } = await api.post("/support/chat/start", { ...form, lang: chatLang, consent: true });
-      window.localStorage.setItem(STORE_KEY, data.chat_id);
       setChatId(data.chat_id);
       setMessages(data.messages || []);
       setSuggestions(data.suggestions || []);
@@ -137,8 +137,12 @@ export function SupportChat() {
     [chatId, sending, chatLang]
   );
 
-  const reset = () => {
-    window.localStorage.removeItem(STORE_KEY);
+  const reset = async () => {
+    const curId = chatId;
+    if (curId) {
+      await api.post(`/support/chat/${curId}/close`).catch(() => {});
+    }
+    checkedCurrentRef.current = true;
     setChatId(null);
     setMessages([]);
     setSuggestions([]);

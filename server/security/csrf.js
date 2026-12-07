@@ -2,6 +2,8 @@ const crypto = require("crypto");
 
 const CSRF_COOKIE = "an_csrf";
 const SESSION_COOKIE = "an_session";
+const CHAT_COOKIE = "an_chat";
+const CHAT_COOKIE_PATH = "/api/support";
 const GUEST_COOKIE = "an_cart";
 const LEGACY_GUEST_COOKIE = "an_guest";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -13,14 +15,14 @@ function isHttpsRequest(req) {
   return String(req.headers.origin || "").startsWith("https://");
 }
 
-function cookieOptions(req, config, { httpOnly = true, maxAge = 14 * 86400 * 1000 } = {}) {
+function cookieOptions(req, config, { httpOnly = true, maxAge = 14 * 86400 * 1000, path = "/" } = {}) {
   const secure = isHttpsRequest(req) || Boolean(config?.isProd);
   const crossOrigin = Boolean(config?.corsOrigins?.length) && secure;
   return {
     httpOnly,
     secure,
     sameSite: crossOrigin ? "none" : "lax",
-    path: "/",
+    path,
     maxAge,
   };
 }
@@ -52,6 +54,20 @@ function clearAuthCookies(req, res, config) {
   delete opts.maxAge;
   res.clearCookie(SESSION_COOKIE, { path: "/", secure: opts.secure, sameSite: opts.sameSite });
   res.clearCookie(CSRF_COOKIE, { path: "/", secure: opts.secure, sameSite: opts.sameSite });
+  res.clearCookie(CHAT_COOKIE, { path: CHAT_COOKIE_PATH, secure: opts.secure, sameSite: opts.sameSite });
+}
+
+function setChatCookie(req, res, config, token, maxAge = 7 * 86400 * 1000) {
+  res.cookie(
+    CHAT_COOKIE,
+    token,
+    cookieOptions(req, config, { httpOnly: true, path: CHAT_COOKIE_PATH, maxAge })
+  );
+}
+
+function clearChatCookie(req, res, config) {
+  const opts = cookieOptions(req, config, { httpOnly: true, path: CHAT_COOKIE_PATH });
+  res.clearCookie(CHAT_COOKIE, { path: CHAT_COOKIE_PATH, secure: opts.secure, sameSite: opts.sameSite });
 }
 
 function timingSafeMatch(a, b) {
@@ -88,6 +104,8 @@ function verifyCsrf(req, res, next) {
 module.exports = {
   CSRF_COOKIE,
   SESSION_COOKIE,
+  CHAT_COOKIE,
+  CHAT_COOKIE_PATH,
   GUEST_COOKIE,
   LEGACY_GUEST_COOKIE,
   isHttpsRequest,
@@ -95,6 +113,8 @@ module.exports = {
   ensureCsrfCookie,
   setAuthCookies,
   clearAuthCookies,
+  setChatCookie,
+  clearChatCookie,
   timingSafeMatch,
   verifyCsrf,
 };

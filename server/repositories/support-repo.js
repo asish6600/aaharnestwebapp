@@ -1,7 +1,23 @@
 const crypto = require("crypto");
+const { timingSafeMatch } = require("../security/csrf");
 
 const SUPPORT_LANGS = new Set(["en", "hi", "or", "bn", "gu", "ta", "te"]);
 const TICKET_INTENTS = new Set(["PAYMENT", "REFUND", "DAMAGED", "WRONG_ITEM", "CANCELLATION"]);
+const CHAT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const CHAT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CHAT_TOKEN_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{32,128})$/i;
+const CHAT_MAX_MESSAGES = 200;
+
+function hashChatCapability(chatId, secret) {
+  return crypto.createHash("sha256").update(`${String(chatId)}:${String(secret)}`).digest("hex");
+}
+
+function parseChatToken(rawToken) {
+  const clean = String(rawToken || "").trim();
+  const match = clean.match(CHAT_TOKEN_RE);
+  if (!match) return null;
+  return { chatId: match[1].toLowerCase(), secret: match[2] };
+}
 
 function normLang(lang) {
   const s = String(lang || "en").slice(0, 2).toLowerCase();
@@ -65,16 +81,76 @@ function createSupportRepo({ db, config, emailService = null }) {
     }
   }
 
+  function presentChatThread(chat, msgs) {
+    return {
+      chat_id: chat.id,
+      customer: { name: chat.customer?.name || "" },
+      lang: normLang(chat.lang),
+      messages: msgs.map((m) => ({
+        role: m.role,
+        text: m.text,
+        at: m.at,
+        ticket_number: m.ticket_number || null,
+      })),
+    };
+  }
+
+  async function authorizeChatAccess({ chatId, user = null, chatToken = null } = {}) {
+    const cleanId = String(chatId || "").trim().toLowerCase();
+    if (!CHAT_UUID_RE.test(cleanId)) {
+      return { ok: false, status: 400, detail: "Invalid support chat identifier." };
+    }
+    const chat = await db.collection("chat_sessions").findOne({ id: cleanId }, { projection: { _id: 0 } });
+    if (!chat) {
+      return { ok: false, status: 404, detail: "Chat not found. Please start a new chat." };
+    }
+    if (chat.capability_revoked === true) {
+      return { ok: false, status: 401, detail: "This support session has been closed. Please start a new chat." };
+    }
+    if (chat.capability_expires_at && new Date(chat.capability_expires_at).getTime() <= Date.now()) {
+      return { ok: false, status: 401, detail: "This support session has expired. Please start a new chat." };
+    }
+
+    if (chat.user_id) {
+      if (!user) {
+        return { ok: false, status: 401, detail: "Please sign in to access this support conversation." };
+      }
+      if (user.id !== chat.user_id) {
+        return { ok: false, status: 403, detail: "You don't have permission to access this support conversation." };
+      }
+      return { ok: true, chat };
+    }
+
+    const parsed = parseChatToken(chatToken);
+    if (!parsed) {
+      return { ok: false, status: 401, detail: "Support session authorization is required. Please start a new chat." };
+    }
+    if (parsed.chatId !== chat.id || !chat.capability_hash) {
+      return { ok: false, status: 403, detail: "Invalid support session authorization." };
+    }
+    const expectedHash = hashChatCapability(chat.id, parsed.secret);
+    if (!timingSafeMatch(expectedHash, String(chat.capability_hash))) {
+      return { ok: false, status: 403, detail: "Invalid support session authorization." };
+    }
+    return { ok: true, chat };
+  }
+
   async function startChat(input, user) {
     const lang = normLang(input.lang);
-    const orders = await db
-      .collection("orders")
-      .find({ user_id: user?.id || "__none__" }, { projection: { _id: 0, order_number: 1, status: 1 } })
-      .sort({ created_at: -1 })
-      .limit(5)
-      .toArray();
+    const orders = user?.id
+      ? await db
+          .collection("orders")
+          .find({ user_id: user.id }, { projection: { _id: 0, order_number: 1, status: 1 } })
+          .sort({ created_at: -1 })
+          .limit(5)
+          .toArray()
+      : [];
     const id = crypto.randomUUID();
-    const now = new Date().toISOString();
+    const rawSecret = crypto.randomBytes(32).toString("base64url");
+    const capabilityToken = `${id}.${rawSecret}`;
+    const capabilityHash = hashChatCapability(id, rawSecret);
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const first = String(input.name || "there").split(/\s+/)[0] || "there";
     const greeting = orders.length
       ? `Namaskar ${first}! Welcome back to AaharNest Support. Your latest order ${orders[0].order_number} is currently ${orders[0].status}. How can I help today?`
@@ -86,6 +162,9 @@ function createSupportRepo({ db, config, emailService = null }) {
       lang,
       user_id: user?.id || null,
       order_numbers: orders.map((o) => o.order_number),
+      capability_hash: capabilityHash,
+      capability_expires_at: new Date(nowMs + CHAT_TTL_MS),
+      capability_revoked: false,
       created_at: now,
       updated_at: now,
     };
@@ -100,44 +179,61 @@ function createSupportRepo({ db, config, emailService = null }) {
     });
 
     return {
-      chat_id: id,
-      customer: chat.customer,
-      lang,
-      messages: [{ role: "assistant", text: greeting, at: now }],
-      suggestions: ["Delivery time & shipping", "Track my order", "Cash on Delivery", "Returns & refunds"],
+      payload: {
+        chat_id: id,
+        customer: { name: chat.customer.name },
+        lang,
+        messages: [{ role: "assistant", text: greeting, at: now }],
+        suggestions: ["Delivery time & shipping", "Track my order", "Cash on Delivery", "Returns & refunds"],
+      },
+      capabilityToken,
     };
   }
 
-  async function getChat(chatId) {
-    const chat = await db.collection("chat_sessions").findOne({ id: chatId }, { projection: { _id: 0 } });
-    if (!chat) return null;
+  async function getChat(chatId, auth = {}) {
+    const gate = await authorizeChatAccess({ chatId, ...auth });
+    if (!gate.ok) return { error: gate.status, detail: gate.detail };
     const msgs = await db
       .collection("chat_messages")
-      .find({ chat_id: chatId }, { projection: { _id: 0 } })
+      .find({ chat_id: gate.chat.id }, { projection: { _id: 0 } })
       .sort({ at: 1 })
-      .limit(200)
+      .limit(CHAT_MAX_MESSAGES)
       .toArray();
-    return {
-      chat_id: chat.id,
-      customer: chat.customer,
-      lang: normLang(chat.lang),
-      messages: msgs.map((m) => ({
-        role: m.role,
-        text: m.text,
-        at: m.at,
-        ticket_number: m.ticket_number || null,
-      })),
-    };
+    return { chat: presentChatThread(gate.chat, msgs) };
   }
 
-  async function addChatMessage(chatId, input) {
-    const chat = await db.collection("chat_sessions").findOne({ id: chatId }, { projection: { _id: 0 } });
-    if (!chat) return null;
+  async function getCurrentChat(auth = {}) {
+    const parsed = parseChatToken(auth.chatToken);
+    if (!parsed) {
+      return { active: false, chat: null, clearCookie: false };
+    }
+    const gate = await authorizeChatAccess({ chatId: parsed.chatId, user: auth.user, chatToken: auth.chatToken });
+    if (!gate.ok) {
+      return { active: false, chat: null, clearCookie: true };
+    }
+    const msgs = await db
+      .collection("chat_messages")
+      .find({ chat_id: gate.chat.id }, { projection: { _id: 0 } })
+      .sort({ at: 1 })
+      .limit(CHAT_MAX_MESSAGES)
+      .toArray();
+    return { active: true, ...presentChatThread(gate.chat, msgs), clearCookie: false };
+  }
+
+  async function addChatMessage(chatId, input, auth = {}) {
+    const gate = await authorizeChatAccess({ chatId, ...auth });
+    if (!gate.ok) return { error: gate.status, detail: gate.detail };
+    const chat = gate.chat;
+
+    const existingCount = await db.collection("chat_messages").countDocuments({ chat_id: chat.id });
+    if (existingCount >= CHAT_MAX_MESSAGES) {
+      return { error: 429, detail: "This chat has reached its message limit. Please start a new chat." };
+    }
 
     const now = new Date().toISOString();
     const userMsg = {
       id: crypto.randomUUID(),
-      chat_id: chatId,
+      chat_id: chat.id,
       role: "user",
       text: input.text,
       at: now,
@@ -153,7 +249,7 @@ function createSupportRepo({ db, config, emailService = null }) {
       const ticketDoc = {
         id: crypto.randomUUID(),
         ticket_number: ticketNumber,
-        chat_id: chatId,
+        chat_id: chat.id,
         email: chat.customer?.email || null,
         customer_name: chat.customer?.name || "Customer",
         category: intent,
@@ -178,7 +274,7 @@ function createSupportRepo({ db, config, emailService = null }) {
 
     const botMsg = {
       id: crypto.randomUUID(),
-      chat_id: chatId,
+      chat_id: chat.id,
       role: "assistant",
       text: reply,
       intent,
@@ -186,13 +282,13 @@ function createSupportRepo({ db, config, emailService = null }) {
       at: new Date().toISOString(),
     };
     await db.collection("chat_messages").insertOne({ ...botMsg });
-    await db.collection("chat_sessions").updateOne({ id: chatId }, { $set: { updated_at: botMsg.at } });
+    await db.collection("chat_sessions").updateOne({ id: chat.id }, { $set: { updated_at: botMsg.at } });
 
     const allMsgs = await db
       .collection("chat_messages")
-      .find({ chat_id: chatId }, { projection: { _id: 0 } })
+      .find({ chat_id: chat.id }, { projection: { _id: 0 } })
       .sort({ at: 1 })
-      .limit(200)
+      .limit(CHAT_MAX_MESSAGES)
       .toArray();
 
     return {
@@ -207,6 +303,16 @@ function createSupportRepo({ db, config, emailService = null }) {
         ticket_number: m.ticket_number || null,
       })),
     };
+  }
+
+  async function revokeChat(chatId, auth = {}) {
+    const gate = await authorizeChatAccess({ chatId, ...auth });
+    if (!gate.ok) return { error: gate.status, detail: gate.detail };
+    await db.collection("chat_sessions").updateOne(
+      { id: gate.chat.id },
+      { $set: { capability_revoked: true, capability_revoked_at: new Date().toISOString() } }
+    );
+    return { status: "ok" };
   }
 
   async function getSiteIntegrations() {
@@ -326,13 +432,14 @@ function createSupportRepo({ db, config, emailService = null }) {
     };
   }
 
-  async function getTicketForChat(ticketNumber, chatId) {
-    const chat = await db.collection("chat_sessions").findOne({ id: chatId }, { projection: { _id: 0 } });
-    if (!chat) return { error: 404, detail: "Chat not found." };
+  async function getTicketForChat(ticketNumber, chatId, auth = {}) {
+    const resolvedChatId = chatId || parseChatToken(auth.chatToken)?.chatId || "";
+    const gate = await authorizeChatAccess({ chatId: resolvedChatId, ...auth });
+    if (!gate.ok) return { error: gate.status, detail: gate.detail };
     const t = await db
       .collection("support_tickets")
       .findOne(
-        { ticket_number: String(ticketNumber || "").toUpperCase(), email: chat.customer?.email },
+        { ticket_number: String(ticketNumber || "").toUpperCase(), chat_id: gate.chat.id },
         { projection: { _id: 0 } }
       );
     if (!t) return { error: 404, detail: "Ticket not found for this chat." };
@@ -351,7 +458,9 @@ function createSupportRepo({ db, config, emailService = null }) {
     createSupportRequest,
     startChat,
     getChat,
+    getCurrentChat,
     addChatMessage,
+    revokeChat,
     getTicketForChat,
     getSiteIntegrations,
     recordPageView,
@@ -364,5 +473,9 @@ function createSupportRepo({ db, config, emailService = null }) {
 }
 
 module.exports = {
+  CHAT_TTL_MS,
+  CHAT_MAX_MESSAGES,
+  hashChatCapability,
+  parseChatToken,
   createSupportRepo,
 };

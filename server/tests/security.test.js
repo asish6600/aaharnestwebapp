@@ -121,7 +121,7 @@ test("CSRF double-submit check uses timingSafeEqual and rejects missing or misma
   assert.equal(invokeCsrf("POST", "tok1234567890123456", "tok1234567890123456").passed, true);
 });
 
-test("Rate limiter enforces sliding window limits and clientIp respects TRUSTED_PROXY_HOPS", () => {
+test("Rate limiter enforces sliding window limits and clientIp prevents XFF spoofing across proxy hops", () => {
   const store = createRateLimiterStore();
   const base = 1_700_000_000_000;
   assert.equal(store.check("k1", 2, 60, base), true);
@@ -129,12 +129,51 @@ test("Rate limiter enforces sliding window limits and clientIp respects TRUSTED_
   assert.equal(store.check("k1", 2, 60, base + 2000), false);
   assert.equal(store.check("k1", 2, 60, base + 61000), true);
 
-  const req = {
-    headers: { "x-forwarded-for": "9.9.9.9, 1.2.3.4, 10.0.0.1" },
-    ip: "127.0.0.1",
-  };
-  assert.equal(clientIp(req, 1), "1.2.3.4");
-  assert.equal(clientIp(req, 2), "9.9.9.9");
+  // 1. Direct connection (hops=0): always ignores X-Forwarded-For
+  assert.equal(
+    clientIp({ headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.5" }, socket: { remoteAddress: "198.51.100.10" } }, 0),
+    "198.51.100.10"
+  );
+
+  // 2. Normal request through 1 trusted loopback Nginx proxy
+  assert.equal(
+    clientIp({ headers: { "x-forwarded-for": "203.0.113.5" }, socket: { remoteAddress: "127.0.0.1" } }, 1),
+    "203.0.113.5"
+  );
+
+  // 3. Forged leftmost XFF header cannot spoof IP (picks right-most client IP seen by proxy)
+  assert.equal(
+    clientIp({ headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.5" }, socket: { remoteAddress: "127.0.0.1" } }, 1),
+    "203.0.113.5"
+  );
+
+  // 4. Multiple hops (e.g. CDN -> Nginx -> Express with hops=2) picks 2nd hop from right, ignoring forged leftmost IP
+  assert.equal(
+    clientIp(
+      { headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.5, 172.70.1.2" }, socket: { remoteAddress: "127.0.0.1" } },
+      2
+    ),
+    "203.0.113.5"
+  );
+
+  // 5. Incorrect / malformed forwarded headers fall back safely to socket peer IP
+  assert.equal(
+    clientIp({ headers: { "x-forwarded-for": "1.1.1.1, not-an-ip" }, socket: { remoteAddress: "127.0.0.1" } }, 1),
+    "127.0.0.1"
+  );
+  assert.equal(
+    clientIp({ headers: { "x-forwarded-for": "203.0.113.5:8080" }, socket: { remoteAddress: "127.0.0.1" } }, 1),
+    "127.0.0.1"
+  );
+
+  // 6. Untrusted direct connection cannot bypass proxy check with X-Forwarded-For
+  assert.equal(
+    clientIp(
+      { headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.5" }, socket: { remoteAddress: "198.51.100.44" } },
+      1
+    ),
+    "198.51.100.44"
+  );
 });
 
 test("Email service fails closed with 503 when Resend credentials are missing", async () => {

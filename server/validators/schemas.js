@@ -209,18 +209,36 @@ const supportFormSchema = z.object({
   website: z.string().max(200).optional().nullable(),
 });
 
-const chatStartSchema = z.object({
-  name: z.string().trim().min(1).max(80).default("Guest"),
-  email: emailField,
-  phone: z.string().trim().min(10).max(15),
-  lang: z.string().trim().max(8).default("en"),
-  consent: z.boolean().optional().default(true),
-});
+const CHAT_LANG_SET = new Set(["en", "hi", "or", "bn", "gu", "ta", "te"]);
 
-const chatMessageSchema = z.object({
-  text: z.string().trim().min(1).max(2000),
-  lang: z.string().trim().max(8).optional().nullable(),
-});
+const chatStartSchema = z
+  .object({
+    name: z.string().trim().min(1, "Please enter your name.").max(80).default("Guest"),
+    email: emailField,
+    phone: z
+      .string()
+      .trim()
+      .regex(/^[0-9+\-\s()]{10,15}$/, "Please enter a valid phone number.")
+      .refine((v) => {
+        const digits = v.replace(/\D/g, "");
+        return digits.length >= 10 && digits.length <= 13;
+      }, "Please enter a valid phone number."),
+    lang: z
+      .string()
+      .trim()
+      .max(8)
+      .default("en")
+      .transform((l) => (CHAT_LANG_SET.has(l) ? l : "en")),
+    consent: z.boolean().optional().default(true),
+  })
+  .strict();
+
+const chatMessageSchema = z
+  .object({
+    text: z.string().trim().min(1, "Message cannot be empty.").max(2000),
+    lang: z.string().trim().max(8).optional().nullable(),
+  })
+  .strict();
 
 const pageviewSchema = z.object({
   path: z.string().trim().min(1).max(500).default("/"),

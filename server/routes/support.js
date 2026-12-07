@@ -1,4 +1,5 @@
 const express = require("express");
+const { CHAT_COOKIE, setChatCookie, clearChatCookie } = require("../security/csrf");
 const { rateLimitMiddleware, clientIp } = require("../security/rate-limit");
 const {
   otpRequestSchema,
@@ -12,6 +13,13 @@ const {
 function createSupportRouter({ config, userRepo, supportRepo, authMiddleware, rateLimiter }) {
   const router = express.Router();
   const hops = config.trustedProxyHops;
+
+  function extractChatToken(req) {
+    const fromCookie = req.cookies?.[CHAT_COOKIE];
+    if (fromCookie) return fromCookie;
+    const fromHdr = req.get("X-Chat-Token");
+    return fromHdr ? String(fromHdr).trim() : null;
+  }
 
   router.post(
     "/newsletter",
@@ -70,52 +78,139 @@ function createSupportRouter({ config, userRepo, supportRepo, authMiddleware, ra
     async (req, res, next) => {
       try {
         const input = parseBody(chatStartSchema, req.body);
-        res.json(await supportRepo.startChat(input, req.user));
+        const { payload, capabilityToken } = await supportRepo.startChat(input, req.user);
+        setChatCookie(req, res, config, capabilityToken);
+        res.json(payload);
       } catch (err) {
         next(err);
       }
     }
   );
 
-  router.get("/support/chat/:id", async (req, res, next) => {
-    try {
-      const chat = await supportRepo.getChat(req.params.id);
-      if (!chat) return res.status(404).json({ detail: "Chat not found. Please start a new chat." });
-      return res.json(chat);
-    } catch (err) {
-      return next(err);
-    }
-  });
-
-  router.post("/support/chat/:id/message", async (req, res, next) => {
-    try {
-      const ip = clientIp(req, hops);
-      if (
-        !rateLimiter.check(`botmsg:${req.params.id}`, 40, 600) ||
-        !rateLimiter.check(`botmsg-ip:${ip}`, 80, 600)
-      ) {
-        return res.status(429).json({ detail: "Too many attempts. Please wait a little and try again." });
+  router.get(
+    "/support/chat/current",
+    rateLimitMiddleware(rateLimiter, {
+      max: 60,
+      windowSeconds: 60,
+      trustedProxyHops: hops,
+      keyFn: (_req, ip) => `botcur:${ip}`,
+    }),
+    authMiddleware.attachOptionalUser,
+    async (req, res, next) => {
+      try {
+        const out = await supportRepo.getCurrentChat({
+          user: req.user,
+          chatToken: extractChatToken(req),
+        });
+        if (out.clearCookie) clearChatCookie(req, res, config);
+        return res.json({
+          active: out.active,
+          chat_id: out.chat_id || null,
+          customer: out.customer || null,
+          lang: out.lang || null,
+          messages: out.messages || [],
+        });
+      } catch (err) {
+        return next(err);
       }
-      const input = parseBody(chatMessageSchema, req.body);
-      const out = await supportRepo.addChatMessage(req.params.id, input);
-      if (!out) return res.status(404).json({ detail: "Chat not found. Please start a new chat." });
-      return res.json(out);
-    } catch (err) {
-      return next(err);
     }
-  });
+  );
 
-  router.get("/support/tickets/:number", async (req, res, next) => {
-    try {
-      const chatId = String(req.query.chat_id || "").trim();
-      if (!chatId) return res.status(400).json({ detail: "chat_id is required." });
-      const out = await supportRepo.getTicketForChat(req.params.number, chatId);
-      if (out.error) return res.status(out.error).json({ detail: out.detail });
-      return res.json({ ticket: out.ticket });
-    } catch (err) {
-      return next(err);
+  router.get(
+    "/support/chat/:id",
+    rateLimitMiddleware(rateLimiter, {
+      max: 60,
+      windowSeconds: 60,
+      trustedProxyHops: hops,
+      keyFn: (_req, ip) => `botget:${ip}`,
+    }),
+    authMiddleware.attachOptionalUser,
+    async (req, res, next) => {
+      try {
+        const out = await supportRepo.getChat(req.params.id, {
+          user: req.user,
+          chatToken: extractChatToken(req),
+        });
+        if (out.error) return res.status(out.error).json({ detail: out.detail });
+        return res.json(out.chat);
+      } catch (err) {
+        return next(err);
+      }
     }
-  });
+  );
+
+  router.post(
+    "/support/chat/:id/message",
+    authMiddleware.attachOptionalUser,
+    async (req, res, next) => {
+      try {
+        const ip = clientIp(req, hops);
+        if (
+          !rateLimiter.check(`botmsg:${req.params.id}`, 40, 600) ||
+          !rateLimiter.check(`botmsg-ip:${ip}`, 80, 600)
+        ) {
+          return res.status(429).json({ detail: "Too many attempts. Please wait a little and try again." });
+        }
+        const input = parseBody(chatMessageSchema, req.body);
+        const out = await supportRepo.addChatMessage(req.params.id, input, {
+          user: req.user,
+          chatToken: extractChatToken(req),
+        });
+        if (out.error) return res.status(out.error).json({ detail: out.detail });
+        return res.json(out);
+      } catch (err) {
+        return next(err);
+      }
+    }
+  );
+
+  router.post(
+    "/support/chat/:id/close",
+    rateLimitMiddleware(rateLimiter, {
+      max: 30,
+      windowSeconds: 600,
+      trustedProxyHops: hops,
+      keyFn: (_req, ip) => `botclose:${ip}`,
+    }),
+    authMiddleware.attachOptionalUser,
+    async (req, res, next) => {
+      try {
+        const out = await supportRepo.revokeChat(req.params.id, {
+          user: req.user,
+          chatToken: extractChatToken(req),
+        });
+        clearChatCookie(req, res, config);
+        if (out.error) return res.status(out.error).json({ detail: out.detail });
+        return res.json(out);
+      } catch (err) {
+        return next(err);
+      }
+    }
+  );
+
+  router.get(
+    "/support/tickets/:number",
+    rateLimitMiddleware(rateLimiter, {
+      max: 30,
+      windowSeconds: 600,
+      trustedProxyHops: hops,
+      keyFn: (_req, ip) => `tktlook:${ip}`,
+    }),
+    authMiddleware.attachOptionalUser,
+    async (req, res, next) => {
+      try {
+        const chatId = String(req.query.chat_id || "").trim();
+        const out = await supportRepo.getTicketForChat(req.params.number, chatId, {
+          user: req.user,
+          chatToken: extractChatToken(req),
+        });
+        if (out.error) return res.status(out.error).json({ detail: out.detail });
+        return res.json({ ticket: out.ticket });
+      } catch (err) {
+        return next(err);
+      }
+    }
+  );
 
   router.get("/config/maps", (_req, res) => {
     res.json({ key: supportRepo.mapsKey });

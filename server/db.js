@@ -127,6 +127,8 @@ const INDEX_SPECS = Object.freeze([
 
   // Support chat & tickets (db.py)
   { col: "chat_sessions", key: { id: 1 }, opts: { unique: true } },
+  { col: "chat_sessions", key: { user_id: 1 }, opts: {} },
+  { col: "chat_sessions", key: { capability_expires_at: 1 }, opts: {} },
   { col: "chat_sessions", key: { "customer.email": 1 }, opts: {} },
   { col: "chat_messages", key: { chat_id: 1, at: 1 }, opts: {} },
   { col: "support_tickets", key: { ticket_number: 1 }, opts: { unique: true } },

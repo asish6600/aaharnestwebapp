@@ -333,7 +333,7 @@ function createStudioSecurity({ db, config, client = null }) {
       before: before !== null ? sanitizeAuditValue(before) : null,
       after: after !== null ? sanitizeAuditValue(after) : null,
       meta: meta !== null ? sanitizeAuditValue(meta) : null,
-      ip: req ? clientIp(req, config?.trustedProxyHops || 1) : null,
+      ip: req ? clientIp(req, config?.trustedProxyHops ?? 1, config?.trustedProxyIps) : null,
       user_agent: req ? String(req.get("user-agent") || "").slice(0, 200) : null,
       prev_hash: prev,
     };
@@ -465,7 +465,7 @@ function createStudioSecurity({ db, config, client = null }) {
       created_at: new Date(nowMs).toISOString(),
       last_seen_at: new Date(nowMs).toISOString(),
       expires_at: new Date(nowMs + absMs),
-      ip: req ? clientIp(req, config?.trustedProxyHops || 1) : null,
+      ip: req ? clientIp(req, config?.trustedProxyHops ?? 1, config?.trustedProxyIps) : null,
       user_agent: req ? String(req.get("user-agent") || "").slice(0, 200) : null,
     };
     await db.collection("staff_sessions").insertOne(sess);

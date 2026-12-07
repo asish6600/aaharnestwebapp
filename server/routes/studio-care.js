@@ -472,7 +472,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
       const total = await db.collection("chat_sessions").countDocuments(q);
       const rawItems = await db
         .collection("chat_sessions")
-        .find(q, { projection: { _id: 0 } })
+        .find(q, { projection: { _id: 0, capability_hash: 0 } })
         .sort({ updated_at: -1 })
         .skip((page - 1) * size)
         .limit(size)
@@ -506,7 +506,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
 
   router.get("/studio/chats/:id", studioSec.requirePerm("chatbot.manage"), async (req, res, next) => {
     try {
-      const chat = await db.collection("chat_sessions").findOne({ id: req.params.id }, { projection: { _id: 0 } });
+      const chat = await db.collection("chat_sessions").findOne({ id: req.params.id }, { projection: { _id: 0, capability_hash: 0 } });
       if (!chat) return res.status(404).json({ detail: "Conversation not found." });
       const messages = await db.collection("chat_messages").find({ chat_id: chat.id }, { projection: { _id: 0 } }).sort({ at: 1 }).toArray();
       const tickets = await db
@@ -626,7 +626,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
         after: { chat_id: chat.id, escalation_status: "ESCALATED", assigned_to: assignee?.email || null },
       });
 
-      const updatedChat = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0 } });
+      const updatedChat = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0, capability_hash: 0 } });
       return res.json({ ticket_number: ticketDoc.ticket_number, ticket: ticketDoc, chat: updatedChat });
     } catch (err) {
       if (err.statusCode) return res.status(err.statusCode).json({ detail: err.message });
@@ -666,7 +666,7 @@ function createStudioCareRouter({ client, db, studioSec, emailService, supportsT
         targetId: chat.id,
         after: upd,
       });
-      const fresh = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0 } });
+      const fresh = await db.collection("chat_sessions").findOne({ id: chat.id }, { projection: { _id: 0, capability_hash: 0 } });
       return res.json({ chat: fresh });
     } catch (err) {
       if (err.statusCode) return res.status(err.statusCode).json({ detail: err.message });

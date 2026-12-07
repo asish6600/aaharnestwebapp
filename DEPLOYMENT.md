@@ -217,9 +217,10 @@ If your restored database came from this preview after the import, the photos ar
 
 ## 10. Backups and recovery
 
-- `deploy/backup/backup.sh` runs nightly via cron. It saves `mongodump` (gzip), `storage.tar.gz` and a copy of `.env` into `/var/backups/aaharnest/<timestamp>` and keeps 14 days.
-- **Off-site copy (required for real recovery):** copy that folder to another provider, for example `rclone sync /var/backups/aaharnest remote:aaharnest-backups`. Encrypt the `.env` copy (`gpg -c`) or store it in a password manager instead.
-- **Restore:** run `deploy/backup/restore.sh /var/backups/aaharnest/<timestamp>`. It never runs `--drop`, and existing documents and files are kept. For a clean point-in-time restore, restore into a new `DB_NAME`, verify it, then point `.env` at it.
+- `deploy/backup/backup.sh` runs nightly via cron (default env `/home/aaharnest/app/.env`). It uses a temporary `0600` `mongodump --config` file (keeping DB credentials off process CLI arguments), writes verified `mongo-<DB_NAME>.archive.gz` and `storage.tar.gz` into `/var/backups/aaharnest/<timestamp>`, and retains 14 days.
+- **No plaintext `.env` in backups:** `backup.sh` never copies unencrypted `.env` into `/var/backups/aaharnest`. To include an encrypted configuration backup, configure either `BACKUP_PASSPHRASE_FILE` (pointing to a `0400` passphrase file stored **outside** `/var/backups/aaharnest`, e.g., `/etc/aaharnest/backup-passphrase`) or `BACKUP_GPG_RECIPIENT` to emit `env.gpg` (AES-256 GPG). Keep decryption keys/passphrases separately in a password manager / KMS — never alongside backups.
+- **Off-site copy (required for real recovery):** sync verified backups off-site, for example `rclone sync /var/backups/aaharnest remote:aaharnest-backups`.
+- **Restore:** run `deploy/backup/restore.sh /var/backups/aaharnest/<timestamp>` (uses temporary `0600` `--config` and verifies archive integrity before `mongorestore`). It never runs `--drop`, and existing documents and files are kept. For a clean point-in-time restore, restore into a new `DB_NAME`, verify it, then point `.env` at it. Decrypt `env.gpg` manually only on the target host (`gpg -d <backup>/env.gpg > /home/aaharnest/app/.env && chmod 600 /home/aaharnest/app/.env`).
 - Test a restore every quarter on a staging database.
 
 ## 11. Security checklist
@@ -235,7 +236,7 @@ If your restored database came from this preview after the import, the photos ar
 - [ ] Delete the preview QA staff accounts: `db.staff.deleteMany({email: /@qa\.aaharnest\.com$/})`. `create_staff.py qa-seed` refuses to run when `APP_ENV=production`.
 - [ ] Set `APP_ENV=production`. This disables `/api/docs` and `/api/openapi.json` and turns off every preview-only behaviour, including the mobile-OTP dev code and the placeholder trust marks.
 - [ ] `CORS_ORIGINS` lists only the three live origins (a `*` value is ignored).
-- [ ] Set `TRUSTED_PROXY_HOPS=0` (nginx only) or `1` (if Cloudflare's orange-cloud proxy is in front). Without the correct value, rate limits and audit IPs are wrong.
+- [ ] Set `TRUSTED_PROXY_HOPS=1` when CloudPanel Nginx sits directly in front of Node (`HOST=127.0.0.1`, `PORT=3000`, Nginx `proxy_set_header X-Forwarded-For $remote_addr;`). If Cloudflare sits in front of Nginx, either configure `ngx_http_realip_module` + keep `TRUSTED_PROXY_HOPS=1` or set `TRUSTED_PROXY_HOPS=2` with `TRUSTED_PROXY_IPS=loopback,<Cloudflare CIDRs>`. Use `TRUSTED_PROXY_HOPS=0` only when hitting Express directly without a reverse proxy. Without the correct value, rate limits and audit IPs are wrong.
 - [ ] MongoDB is bound to 127.0.0.1 with auth, and ports 8001 and 27017 are closed in the firewall.
 - [ ] The nginx snippets deny dotfiles, `.env`, `.map`, `.py` and backups, and `/api/cron/` is denied on `api.aaharnest.com`.
 
